@@ -488,7 +488,7 @@ describe('⑤ 5인 미만 사업장(운영 값 smallWorkplace)', () => {
       requestId: 'req-small-workplace-1',
       leave: { days: [{ date: '2026-11-04', kind: 'full' }] },
     });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     const [item] = ((await jihu.call('GET', '/api/navi/inquiries/inbox')).body as InquiryListResponse).items;
     expect(item!.leave).toMatchObject({ balance: null, smallWorkplace: true });
   });
@@ -627,7 +627,7 @@ describe('⑦ 주말 근무자(사람별 근무 요일)와 회사 기본 근무 
         requestId: `req-weekend-worker-${n}`,
         leave: { days: [{ date, kind: 'full' }] },
       });
-    expect((await send('2026-10-31', 1)).status).toBe(200);
+    expect((await send('2026-10-31', 1)).status).toBe(201);
     expect(await send('2026-11-02', 2)).toMatchObject({ status: 400, body: { message: '11월 2일(월)은 근무하지 않는 요일이에요' } });
     // 회사 기본(월~금)인 사람의 양식에는 근무 달력이 없어요.
     const doyun = await t.loginAs(MOCK.dev);

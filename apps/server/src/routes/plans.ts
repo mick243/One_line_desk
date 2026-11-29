@@ -11,7 +11,12 @@ export function registerPlanRoutes(app: FastifyInstance, ctx: AppContext) {
         body: { type: 'object', required: ['proposalToken'], additionalProperties: false, properties: { proposalToken: { type: 'string', maxLength: 4000 } } },
       },
     },
-    async (req) => ctx.plans.create(req.deskUser!, req.body.proposalToken),
+    // 확인 시트(plan)를 새로 만들면 201이에요. 제안이 지나 만들지 않았으면(expired) 200이에요(11/29 REST 정리).
+    async (req, reply) => {
+      const res = await ctx.plans.create(req.deskUser!, req.body.proposalToken);
+      if (res.status === 'sheet') reply.code(201);
+      return res;
+    },
   );
 
   app.post<{ Params: { planId: string } }>(

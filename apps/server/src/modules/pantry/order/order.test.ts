@@ -88,7 +88,7 @@ async function setup(opts: { contract?: boolean; provider?: ScriptedProvider } =
   const staff = await t.loginAs(MOCK.staff);
   const create = async (budget: number) => {
     const res = await facilities.call('POST', '/api/pantry/order/plans', { budget });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     return res.body as OrderPlanView;
   };
   const cardStates = async () =>

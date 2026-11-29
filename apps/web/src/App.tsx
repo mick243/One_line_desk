@@ -336,7 +336,7 @@ export function App() {
             {!entry && current === 'it-help' && <ItHelpScreen onBack={() => go('navi')} />}
             {!entry && current === 'onboarding' && <OnboardingScreen onBack={() => go('navi')} />}
             {!entry && current === 'mine' && <Mine me={me} switches={config} onLoggedOut={() => setMe(null)} onOpen={(to, text, auto) => go(to, text, auto)} />}
-            {/* 카페 정산(S9, 11/6 ADR-29): 총무이고 카페가 켜져 있을 때만 그려요. 서버도 총무가 아니면 403, 카페가 꺼지면 409예요. */}
+            {/* 카페 정산(S9, 11/6 ADR-29): 총무이고 카페가 켜져 있을 때만 그려요. 서버도 총무가 아니면 403, 카페가 꺼지면 403이에요. */}
             {!entry &&
               current === 'cafe-settle' &&
               (me.roles.includes('facilities') && config.modules.cafeteria === 'on' ? (

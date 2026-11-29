@@ -123,7 +123,7 @@ export class PlanService {
     }
     // 사용자가 고친 값도 공통 검사를 다시 지나야 해요(ADR-11). 걸리면 내용 없이 거부해요.
     for (const value of Object.values(edits)) {
-      if (typeof value === 'string' && checkInput(value).locks.length > 0) throw new DeskError('locked', 400, '올릴 수 없는 글자가 있어요');
+      if (typeof value === 'string' && checkInput(value).locks.length > 0) throw new DeskError('locked', 422, '올릴 수 없는 글자가 있어요');
     }
     const params = handler.schema.parse({ ...payload.p, ...edits });
 
@@ -268,7 +268,7 @@ export class PlanService {
   }
 
   private assertEnabled(handler: PlanHandler<unknown>): void {
-    if (!this.isEnabled(handler)) throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+    if (!this.isEnabled(handler)) throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
   }
 
   private assertEnabledOutcome(handler: PlanHandler<unknown>): StoredOutcome | null {

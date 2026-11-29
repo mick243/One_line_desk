@@ -62,10 +62,10 @@ describe('받는 곳을 바꿔 보내면 고른 행에 기록이 남아요(11/2,
     const doyun = await t.loginAs(MOCK.dev);
     const send = (body: Record<string, unknown>) =>
       doyun.call('POST', '/api/navi/inquiries', { question: QUESTION, reason: REASON, requestId: requestId(), ...body });
-    expect((await send({ rowId: 'HR-01', suggestedRowId: 'FIN-01' })).status).toBe(200);
-    expect((await send({ rowId: null, suggestedRowId: 'FIN-01' })).status).toBe(200);
-    expect((await send({ rowId: 'FIN-01', suggestedRowId: 'FIN-01' })).status).toBe(200);
-    expect((await send({ rowId: 'HR-01', suggestedRowId: 'NOPE-99' })).status).toBe(200);
+    expect((await send({ rowId: 'HR-01', suggestedRowId: 'FIN-01' })).status).toBe(201);
+    expect((await send({ rowId: null, suggestedRowId: 'FIN-01' })).status).toBe(201);
+    expect((await send({ rowId: 'FIN-01', suggestedRowId: 'FIN-01' })).status).toBe(201);
+    expect((await send({ rowId: 'HR-01', suggestedRowId: 'NOPE-99' })).status).toBe(201);
 
     const staff = await t.loginAs(MOCK.staff);
     const rows = (await staff.call('GET', '/api/navi/chart')).body.rows as { id: string; feedback: Record<string, number> }[];
@@ -93,7 +93,7 @@ describe('담당 팀에 문의 보내기(ADR-16)', () => {
     ]);
 
     const sent = await doyun.call('POST', '/api/navi/inquiries', { rowId: 'HR-01', question: QUESTION, reason: REASON, requestId: requestId() });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     expect(sent.body).toMatchObject({ status: 'done', card: { label: '확정', headline: '인사팀에 보냈어요' } });
     // 받은 팀이 답장을 보낼 수 있어서(10/30, ADR-24) 상태 변경과 답장을 알린다고 적어요.
     expect(sent.body.card.evidence.text).toBe('처리 상태가 바뀌거나 답장이 오면 알려 드려요. 문의함 "내 문의"에서 볼 수 있어요');
@@ -243,7 +243,7 @@ describe('담당 팀에 문의 보내기(ADR-16)', () => {
     expect((await t.db.query('select * from navi_inquiries')).rows).toHaveLength(1);
 
     const locked = await doyun.call('POST', '/api/navi/inquiries', { ...body, requestId: requestId(), question: '토큰 AKIAABCDEFGHIJKLMNOP 이 안 돼요' });
-    expect(locked.status).toBe(400);
+    expect(locked.status).toBe(422);
     expect(JSON.stringify(locked.body)).not.toContain('AKIA');
     expect((await doyun.call('POST', '/api/navi/inquiries', { ...body, requestId: requestId(), reason: '' })).status).toBe(400);
     expect((await doyun.call('POST', '/api/navi/inquiries', { ...body, requestId: requestId(), extra: 1 })).status).toBe(400);
@@ -277,7 +277,7 @@ describe('담당 팀에 문의 보내기(ADR-16)', () => {
     // 담당 찾기 끔은 같이 채워요 단독 모드에서만 돼요(ADR-12, QA-14).
     for (const m of ['notices', 'rooms', 'navi'] as const) await t.ctx.ops.setModule('p_test_operator', m, 'off');
     const doyun = await t.loginAs(MOCK.dev);
-    expect((await doyun.call('POST', '/api/navi/inquiries', { rowId: 'HR-01', question: QUESTION, reason: REASON, requestId: requestId() })).status).toBe(409);
+    expect((await doyun.call('POST', '/api/navi/inquiries', { rowId: 'HR-01', question: QUESTION, reason: REASON, requestId: requestId() })).status).toBe(403);
   });
 });
 

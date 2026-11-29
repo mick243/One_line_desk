@@ -37,7 +37,12 @@ export function registerOrderRoutes(app: FastifyInstance, ctx: AppContext): void
         },
       },
     },
-    async (req): Promise<OrderPlanView> => service.create(req.deskUser!, req.body.budget),
+    async (req, reply): Promise<OrderPlanView> => {
+      // 새로 만들면 201이에요(11/29 REST 정리).
+      const plan = await service.create(req.deskUser!, req.body.budget);
+      reply.code(201);
+      return plan;
+    },
   );
 
   app.get('/api/pantry/order/plans/current', { preHandler }, async (): Promise<OrderCurrentResponse> => ({ plan: await service.current() }));

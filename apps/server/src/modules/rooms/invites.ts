@@ -92,7 +92,7 @@ function checkedReason(text: string): string {
   if (!trimmed) throw new DeskError('bad-request', 400, '못 가는 사유를 적어 주세요');
   if (trimmed.length > INVITE_REASON_MAX) throw new DeskError('bad-request', 400, `사유는 ${INVITE_REASON_MAX}자까지 적을 수 있어요`);
   const result = checkInput(trimmed);
-  if (result.locks.length) throw new DeskError('locked', 400, `보낼 수 없는 글자가 있어요: ${[...new Set(result.locks.map((l) => l.message))].join(' · ')}`);
+  if (result.locks.length) throw new DeskError('locked', 422, `보낼 수 없는 글자가 있어요: ${[...new Set(result.locks.map((l) => l.message))].join(' · ')}`);
   return result.text;
 }
 
@@ -244,7 +244,7 @@ export function createInviteService(ctx: AppContext) {
   return {
     /** 참석자 초대 보내기. 같은 requestId로 두 번 와도 한 번만 보내요. */
     async send(user: DeskUser, reservationId: string, req: InviteRequest): Promise<{ status: 'done'; card: Card }> {
-      if (!writeOn(ctx.ops.get())) throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+      if (!writeOn(ctx.ops.get())) throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
       if (!ctx.rateLimiter.hit(user.pseudonymId, 'invite')) throw new DeskError('rate-limited', 429, '요청이 많아요. 잠시 뒤에 다시 보내 주세요');
       const now = ctx.now();
       const subjects = [...new Set(req.people.map((ref) => readPersonRef(ctx.config.pseudonymSecret, ref, user.pseudonymId, now)))];
@@ -389,7 +389,7 @@ export function createInviteService(ctx: AppContext) {
      * 한 사람에게 한 회의마다 한 번만이에요(reminded_at). 글은 처음 초대 알림과 같고(부른 사람 이름·시간, ADR-17), 바깥(Slack·메일)으로는 보내지 않아요.
      */
     async remind(user: DeskUser, reservationId: string): Promise<{ status: 'done'; card: Card }> {
-      if (!writeOn(ctx.ops.get())) throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+      if (!writeOn(ctx.ops.get())) throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
       const meeting = await findMeeting(ctx.db, reservationId);
       if (!meeting || meeting.owner !== user.pseudonymId) throw new DeskError('not-found', 404, '내 예약을 찾지 못했어요');
       if (meeting.start <= ctx.now()) throw new DeskError('ended', 409, '이미 시작한 회의예요');
@@ -613,7 +613,7 @@ export function createInviteService(ctx: AppContext) {
      * 부탁받은 사람에게는 앱 알림이 가고, Slack이 연결돼 있으면 DM도 가요. 그룹웨어 일정이 있으면 못 간 사람은 빼고 부탁받은 사람을 넣어요.
      */
     async decline(user: DeskUser, reservationId: string, body: InviteDeclineBody): Promise<{ ok: true; delegated: boolean }> {
-      if (!writeOn(ctx.ops.get())) throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+      if (!writeOn(ctx.ops.get())) throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
       if (!ctx.rateLimiter.hit(user.pseudonymId, 'invite')) throw new DeskError('rate-limited', 429, '요청이 많아요. 잠시 뒤에 다시 보내 주세요');
       const reason = checkedReason(body.reason);
       const meeting = await findMeeting(ctx.db, reservationId);

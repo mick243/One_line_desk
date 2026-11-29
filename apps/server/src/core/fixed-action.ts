@@ -31,7 +31,7 @@ export class FixedActions {
   async run<T>(user: DeskUser, action: FixedAction<T>): Promise<T> {
     const settings = this.settings();
     const enabled = action.enabled ? action.enabled(settings) : action.module === 'core' || action.module === 'mcp' || settings.modules[action.module] === 'on';
-    if (!enabled) throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+    if (!enabled) throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
 
     const key = action.idempotencyKey ? `fixed:${user.pseudonymId}:${action.module}:${action.action}:${action.idempotencyKey}` : null;
     if (key) {

@@ -75,7 +75,7 @@ async function retryWhenBundleMoved<T>(run: () => Promise<T>): Promise<T> {
 }
 
 const conflict = () => new DeskError('conflict', 409, PANTRY_TEXT.conflict);
-const featureOff = () => new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+const featureOff = () => new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
 const unique = <T>(xs: T[]) => [...new Set(xs)];
 const iso = (at: number) => new Date(at).toISOString();
 

@@ -111,7 +111,7 @@ describe('가상 그룹웨어 결재와 근태 반영', () => {
     expect(await decide(seojun, doc.id, lead, 'rejected')).toMatchObject({ status: 400, body: { message: '반려 사유를 적어 주세요' } });
     expect(await decide(seojun, doc.id, lead, 'rejected', '   ')).toMatchObject({ status: 400 });
     // 반려 사유도 공통 입력 검사를 지나요(주민번호 같은 글은 막아요).
-    expect(await decide(seojun, doc.id, lead, 'rejected', '확인 900101-1234567')).toMatchObject({ status: 400, body: { error: 'locked' } });
+    expect(await decide(seojun, doc.id, lead, 'rejected', '확인 900101-1234567')).toMatchObject({ status: 422, body: { error: 'locked' } });
     const rejected = ((await decide(seojun, doc.id, lead, 'rejected', '그 주에 출시가 있어요')).body as { doc: GroupwareDoc }).doc;
     expect(rejected).toMatchObject({ state: 'rejected', rejectReason: '그 주에 출시가 있어요' });
     expect(await leaveDates(t, 'seojun@corp.example')).not.toContain('2026-11-09');
@@ -146,7 +146,7 @@ describe('가상 그룹웨어 결재와 근태 반영', () => {
     const haneul = await t.loginAs(MOCK.staff);
     expect(await draft(haneul, '2026-11-06')).toMatchObject({ status: 409 });
     // 병가는 지난 3일까지 받아요(금요일 10/23은 받아요).
-    expect((await draft(haneul, '2026-10-23', '2026-10-23', 'full', 'sick', requestId(), '병원 진료')).status).toBe(200);
+    expect((await draft(haneul, '2026-10-23', '2026-10-23', 'full', 'sick', requestId(), '병원 진료')).status).toBe(201);
   });
 
   it('신청서 사유: 병가·공가·경조는 꼭, 연차는 골라서 적어요. 공통 입력 검사를 지나고, 그 문서의 지금 결재자와 기안자에게만 보여요', async () => {
@@ -165,11 +165,11 @@ describe('가상 그룹웨어 결재와 근태 반영', () => {
     }
     // 등급 3(주민번호)·키 같은 글은 막아요.
     expect(await draft(seojun, '2026-11-12', '2026-11-12', 'full', 'family-event', requestId(), '확인 900101-1234567')).toMatchObject({
-      status: 400,
+      status: 422,
       body: { error: 'locked' },
     });
     // 연차는 사유 없이도 돼요.
-    expect((await draft(seojun, '2026-11-13')).status).toBe(200);
+    expect((await draft(seojun, '2026-11-13')).status).toBe(201);
 
     const doc = ((await draft(seojun, '2026-11-12', '2026-11-12', 'full', 'family-event', requestId(), '외조부 장례')).body as { doc: GroupwareDoc }).doc;
     expect(doc).toMatchObject({ type: 'family-event', typeLabel: '경조', reason: '외조부 장례' });
@@ -356,7 +356,7 @@ describe('결재 차례 알림(11/10 사용자 결정)', () => {
     const haneul = await t.loginAs(MOCK.staff);
     const jihu = await t.loginAs(MOCK.hr);
     const id = requestId();
-    expect(await draft(haneul, '2026-11-13', '2026-11-13', 'full', 'annual', id)).toMatchObject({ status: 200 });
+    expect(await draft(haneul, '2026-11-13', '2026-11-13', 'full', 'annual', id)).toMatchObject({ status: 201 });
     expect(await draft(haneul, '2026-11-13', '2026-11-13', 'full', 'annual', id)).toMatchObject({ status: 200 });
     expect(await turns(jihu)).toEqual([GROUPWARE_TURN_TITLE]);
     expect(await turns(haneul)).toEqual([]);

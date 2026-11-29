@@ -60,7 +60,8 @@ function tokenOf(card: Card | undefined): string {
 
 async function createPlan(me: Session, token: string): Promise<PlanCreateResponse> {
   const res = await call(me, 'POST', '/api/plans', { proposalToken: token });
-  expect(res.status).toBe(200);
+  // 확인 시트를 만들면 201, 제안이 지나 만들지 않았으면(expired) 200이에요(11/29).
+  expect(res.status).toBe((res.body as PlanCreateResponse).status === 'sheet' ? 201 : 200);
   return res.body as PlanCreateResponse;
 }
 
@@ -520,7 +521,7 @@ describe('F2 스위치(R4, ADR-12)', () => {
     ]);
     expect((await call(me, 'POST', '/api/rooms/recheck', { proposalToken: token })).body.cards).toMatchObject([{ id: 'link-rooms', kind: 'rooms' }]);
     expect((await call(me, 'GET', '/api/rooms/my-reservations')).body).toEqual({ enabled: false, items: [] });
-    expect((await call(me, 'POST', '/api/plans', { proposalToken: token })).status).toBe(409);
+    expect((await call(me, 'POST', '/api/plans', { proposalToken: token })).status).toBe(403);
     expect(await appReservations(t.db)).toHaveLength(0);
   });
 
@@ -541,7 +542,7 @@ describe('F2 스위치(R4, ADR-12)', () => {
 
     expect(await confirm(me, planId)).toMatchObject({ status: 'blocked', card: { label: '막힘', headline: '기능이 방금 꺼졌어요' } });
     expect((await call(me, 'GET', '/api/rooms/my-reservations')).body).toEqual({ enabled: false, items: [] });
-    expect((await call(me, 'DELETE', mine.items[0].cancel.path)).status).toBe(409);
+    expect((await call(me, 'DELETE', mine.items[0].cancel.path)).status).toBe(403);
     expect(await appReservations(t.db)).toHaveLength(1);
   });
 });

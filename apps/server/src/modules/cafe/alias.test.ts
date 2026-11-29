@@ -45,7 +45,7 @@ describe('[후보16] 카페 메뉴 줄임말(총무가 직접 적기)', () => {
   it('[후보16] 총무가 메뉴를 더하거나 고칠 때 줄임말을 저장해요. 띄어쓰기는 없애고, 메뉴 이름·앱 줄임말과 같은 것은 빼요. 빠뜨리면 지금 것 그대로예요', async () => {
     const { t, facilities } = await setup();
     const added = await addMenu(facilities, { name: '자몽에이드', aliases: ['자에', ' 자몽 에이 '] });
-    expect(added.status).toBe(200);
+    expect(added.status).toBe(201);
     expect(added.body).toMatchObject({ name: '자몽에이드', aliases: ['자에', '자몽에이'], builtinAliases: [] });
     const id = added.body.id as string;
 
@@ -78,7 +78,7 @@ describe('[후보16] 카페 메뉴 줄임말(총무가 직접 적기)', () => {
 
   it('[후보16] 겹침·다른 기능 낱말·너무 넓은 말·길이·글자·개수를 거부하고(400), 거부 문구에 줄임말 글을 되적지 않아요', async () => {
     const { t, facilities } = await setup();
-    expect((await addMenu(facilities, { name: '자몽에이드', aliases: ['자에'] })).status).toBe(200);
+    expect((await addMenu(facilities, { name: '자몽에이드', aliases: ['자에'] })).status).toBe(201);
     const cases: [string, string[]][] = [
       ['다른 메뉴 줄임말과 같음', ['자에']],
       ['다른 메뉴 이름과 같음', ['아이스티']],

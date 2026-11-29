@@ -59,7 +59,7 @@ async function planFor(me: Session, lines?: CafeOrderLineInput[], slotIndex?: nu
   const p = await propose(me, lines, slotIndex);
   expect(p.status).toBe(200);
   const created = await sheet(me, p.body.proposalToken);
-  expect(created.status).toBe(200);
+  expect(created.status).toBe(201);
   if (created.body.status !== 'sheet') throw new Error('확인 시트가 아니에요');
   return created.body.planId;
 }
@@ -462,18 +462,18 @@ describe('[F4-15] 스위치', () => {
   it('[R4] 카페가 끔(출시 기본)이면 직원·카페 판 경로가 닫히고, 링크만이면 카페 안내 링크 카드만 와요', async () => {
     const { t, staff, barista } = await setup({ on: false });
     expect(t.ctx.ops.get().modules.cafeteria).toBe('off');
-    expect((await staff.call('GET', '/api/cafe')).status).toBe(409);
-    expect((await staff.call('POST', '/api/cafe/order/propose', { lines: [AMERICANO], pickupSlot: '2026-10-26T09:10:00+09:00' })).status).toBe(409);
-    expect((await barista.call('GET', '/api/cafe/board')).status).toBe(409);
-    expect((await barista.call('POST', '/api/cafe/board/open')).status).toBe(409);
-    expect((await barista.call('PUT', '/api/cafe/menu/americano/sold-out', { soldOut: true })).status).toBe(409);
+    expect((await staff.call('GET', '/api/cafe')).status).toBe(403);
+    expect((await staff.call('POST', '/api/cafe/order/propose', { lines: [AMERICANO], pickupSlot: '2026-10-26T09:10:00+09:00' })).status).toBe(403);
+    expect((await barista.call('GET', '/api/cafe/board')).status).toBe(403);
+    expect((await barista.call('POST', '/api/cafe/board/open')).status).toBe(403);
+    expect((await barista.call('PUT', '/api/cafe/menu/americano/sold-out', { soldOut: true })).status).toBe(403);
 
     await t.ctx.ops.setModule('p_test-operator', 'cafeteria', 'link');
     const link = await staff.call('GET', '/api/cafe');
     expect(link.status).toBe(200);
     expect(link.body).toMatchObject({ status: 'link', card: { kind: 'cafeteria', label: '안내', actions: { primary: { type: 'link' } } } });
-    expect((await staff.call('POST', '/api/cafe/order/propose', { lines: [AMERICANO], pickupSlot: '2026-10-26T09:10:00+09:00' })).status).toBe(409);
-    expect((await barista.call('GET', '/api/cafe/board')).status).toBe(409);
+    expect((await staff.call('POST', '/api/cafe/order/propose', { lines: [AMERICANO], pickupSlot: '2026-10-26T09:10:00+09:00' })).status).toBe(403);
+    expect((await barista.call('GET', '/api/cafe/board')).status).toBe(403);
   });
 
   it('[ADR-12] 확인 시트를 연 뒤 카페를 끄면 [주문하기]가 막힘(기능 꺼짐)이에요', async () => {

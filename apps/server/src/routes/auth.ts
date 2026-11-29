@@ -289,7 +289,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext) {
       // [카페 판으로 로그인](11/6): 카페가 켜져 있고 바리스타일 때만 판 전용 세션을 열어요. 아니면 세션을 만들지 않아요.
       if (req.body.board) {
         const refusal = await boardRefusal(profile);
-        if (refusal === 'board-off') return reply.code(409).send({ error: 'feature-off', message: BOARD_OFF_MESSAGE });
+        if (refusal === 'board-off') return reply.code(403).send({ error: 'feature-off', message: BOARD_OFF_MESSAGE });
         if (refusal) return reply.code(403).send({ error: 'not-barista', message: CAFE_TEXT.notBarista });
       }
       await startSession(req, reply, profile, { mfa: false }, req.body.board === true);

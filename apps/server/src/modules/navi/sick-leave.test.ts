@@ -144,7 +144,7 @@ describe('병가 요청(ADR-24 개정)', () => {
       { date: '2026-10-26', kind: 'half', half: 'pm' },
       { date: '2026-10-23', kind: 'full' },
     ]);
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     expect(sent.body.card).toMatchObject({ label: '확정', headline: '인사팀에 병가 요청을 보냈어요' });
     expect(sent.body.card.fields).toContainEqual({ name: '쓸 날', value: '10월 23일(금) 하루 · 10월 26일(월) 오후 반차 · 병가 1.5일' });
     expect(sent.body.card.fields).toContainEqual({ name: '병가 사유', value: '병원 진료' });
@@ -201,7 +201,7 @@ describe('병가 요청(ADR-24 개정)', () => {
     expect(late.status).toBe(400);
     expect(late.body.message).toMatch(/병가는 3일 전까지만/);
     expect((await sendSick(haneul, [{ date: '2026-10-24', kind: 'full' }])).body.message).toMatch(/주말/);
-    expect((await sendSick(haneul, [{ date: '2026-10-23', kind: 'full' }])).status).toBe(200);
+    expect((await sendSick(haneul, [{ date: '2026-10-23', kind: 'full' }])).status).toBe(201);
     const annual = await haneul.call('POST', '/api/navi/inquiries', {
       rowId: 'HR-02',
       question: '휴가 신청',
@@ -283,7 +283,7 @@ describe('병가 요청(ADR-24 개정)', () => {
   it('[병가-사유] "가족 돌봄"은 11/4에 뺐어요: 고를 수 없고 보내면 400이에요', async () => {
     const { haneul } = await setup();
     expect((await sendSick(haneul, [{ date: '2026-10-27', kind: 'full' }], 'family')).status).toBe(400);
-    expect((await sendSick(haneul, [{ date: '2026-10-27', kind: 'full' }], 'unwell')).status).toBe(200);
+    expect((await sendSick(haneul, [{ date: '2026-10-27', kind: 'full' }], 'unwell')).status).toBe(201);
   });
 
   it('[병가-DB] DB도 모양을 지켜요: 병가는 병가 사유만, 공가는 공가 사유만, 일반 문의는 사유 코드 없이만 들어가요', async () => {

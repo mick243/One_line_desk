@@ -54,7 +54,7 @@ export function RoomDirectory({ me, show = null }: ScreenProps & { show?: RoomSh
     const date = show.date;
     if (!date) return;
     let alive = true;
-    apiRequest<RoomListResponse>('GET', `/api/rooms/list?date=${encodeURIComponent(date)}`, undefined, { background: bg })
+    apiRequest<RoomListResponse>('GET', `/api/rooms?date=${encodeURIComponent(date)}`, undefined, { background: bg })
       .then((d) => {
         if (!alive) return;
         setData(d);

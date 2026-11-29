@@ -219,7 +219,7 @@ function checkedReason(raw: string, required: string | null): string | null {
   }
   if (text.length > DEMO_GROUPWARE_REASON_MAX) throw new DeskError('bad-request', 400, `사유는 ${DEMO_GROUPWARE_REASON_MAX}자까지 적을 수 있어요`);
   const checked = checkInput(text);
-  if (checked.locks.length) throw new DeskError('locked', 400, `보낼 수 없는 글자가 있어요: ${[...new Set(checked.locks.map((l) => l.message))].join(' · ')}`);
+  if (checked.locks.length) throw new DeskError('locked', 422, `보낼 수 없는 글자가 있어요: ${[...new Set(checked.locks.map((l) => l.message))].join(' · ')}`);
   return checked.text;
 }
 
@@ -328,7 +328,7 @@ export function registerDemoGroupwareRoutes(app: FastifyInstance, ctx: AppContex
         },
       },
     },
-    async (req): Promise<{ doc: GroupwareDoc }> => {
+    async (req, reply): Promise<{ doc: GroupwareDoc }> => {
       const user = req.deskUser!;
       limited(user);
       const requestKey = `${user.idpSubject}|${req.body.requestId}`;
@@ -353,6 +353,8 @@ export function registerDemoGroupwareRoutes(app: FastifyInstance, ctx: AppContex
         state: 'pending',
       });
       await notifyTurn(doc, req.log);
+      // 새로 올린 신청서는 201, 같은 requestId로 다시 오면 위에서 200이에요(11/29 REST 정리).
+      reply.code(201);
       return { doc: view(doc, true) };
     },
   );

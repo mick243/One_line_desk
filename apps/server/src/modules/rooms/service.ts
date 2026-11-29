@@ -467,7 +467,7 @@ export class RoomDesk {
   async day(user: Owner, roomId: string, date: string): Promise<RoomDayResponse> {
     const now = this.ctx.now();
     const s = this.ctx.ops.get();
-    if (s.modules.rooms !== 'on') throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+    if (s.modules.rooms !== 'on') throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
     const room = await getRoom(this.ctx.db, roomId);
     if (!room) throw new DeskError('not-found', 404, '없는 회의실이에요');
     const { from, to } = dayBounds(date);

@@ -77,7 +77,7 @@ function checked(raw: string, label: string, max: number): string {
   if (!text) throw new DeskError('bad-request', 400, `${label}을 적어 주세요`);
   if (text.length > max) throw new DeskError('bad-request', 400, `${label}은 ${max}자까지 적을 수 있어요`);
   const result = checkInput(text);
-  if (result.locks.length) throw new DeskError('locked', 400, `올릴 수 없는 글자가 있어요: ${[...new Set(result.locks.map((l) => l.message))].join(' · ')}`);
+  if (result.locks.length) throw new DeskError('locked', 422, `올릴 수 없는 글자가 있어요: ${[...new Set(result.locks.map((l) => l.message))].join(' · ')}`);
   return result.text;
 }
 
@@ -115,10 +115,10 @@ export function registerDemoBoardRoutes(app: FastifyInstance, ctx: AppContext): 
         },
       },
     },
-    async (req): Promise<DemoBoardPostResponse> => {
+    async (req, reply): Promise<DemoBoardPostResponse> => {
       const user = req.deskUser!;
       // 넓게 연 시연(DESK_DEMO_WIDE)에서는 올리지 않아요(11/7 보안 점검): 방문자 글이 모두의 공지 목록에 오르고, 글마다 AI를 부르고, 알림이 가요.
-      if (ctx.config.demoWide) throw new DeskError('demo-locked', 409, '넓게 연 시연에서는 게시판에 올리지 않아요');
+      if (ctx.config.demoWide) throw new DeskError('demo-locked', 403, '넓게 연 시연에서는 게시판에 올리지 않아요');
       if (!ctx.rateLimiter.hit(user.pseudonymId, 'demo-groupware')) throw new DeskError('rate-limited', 429, '요청이 많아요. 잠시 뒤에 다시 해 주세요');
       const requestKey = `${user.idpSubject}|${req.body.requestId}`;
       const again = store.byRequest(requestKey);
@@ -138,6 +138,8 @@ export function registerDemoBoardRoutes(app: FastifyInstance, ctx: AppContext): 
         copy: { copied: false, audience: null },
       };
       store.add(post);
+      // 새로 올리면 201, 같은 requestId로 다시 오면 위에서 200으로 같은 글을 돌려줘요(11/29 REST 정리).
+      reply.code(201);
       // 한 줄 데스크 공지 사본에 넣어요. 본문은 그쪽에서도 DB에 두지 않아요. 실패해도 게시 글은 그대로예요.
       const ingest = ctx.services.notices?.ingest;
       if (ingest) {

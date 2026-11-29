@@ -181,7 +181,7 @@ describe('④ 받은 부서 주간 문의 셈', () => {
     const dev = await t.loginAs(MOCK.dev);
     for (let i = 0; i < count; i += 1) {
       const res = await dev.call('POST', '/api/navi/inquiries', { rowId: 'HR-01', question: `STATSCANARY 문의 ${i}`, reason: '사유', requestId: requestId() });
-      expect(res.status).toBe(200);
+      expect(res.status).toBe(201);
     }
     const hr = await t.loginAs(MOCK.hr);
     const inbox = (await hr.call('GET', '/api/navi/inquiries/inbox')).body.items as { id: string }[];
@@ -299,7 +299,7 @@ describe('QA 중간 항목(11/1)', () => {
       reason: '오늘 아침부터 메일을 못 보내요',
       requestId: requestId(),
     });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     const harin = await t.loginAs('mock|emp-016');
     expect(harin.me.department).toBe('IT지원팀');
     const inbox = (await harin.call('GET', '/api/navi/inquiries/inbox')).body;

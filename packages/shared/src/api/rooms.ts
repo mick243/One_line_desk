@@ -209,7 +209,7 @@ export interface RoomOverview {
   readOnly?: boolean;
 }
 
-/** GET /api/rooms/list?date=YYYY-MM-DD. 회의실이 "링크만"이면 회의실 대신 그룹웨어 링크만 와요(R4). */
+/** GET /api/rooms?date=YYYY-MM-DD. 회의실이 "링크만"이면 회의실 대신 그룹웨어 링크만 와요(R4). */
 export interface RoomListResponse {
   /** 현황 조회 시각(ISO) */
   checkedAt: string;

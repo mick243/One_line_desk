@@ -62,7 +62,7 @@ describe('휴가 요청(ADR-24)', () => {
       { date: '2026-11-04', kind: 'half', half: 'am' },
       { date: '2026-11-03', kind: 'full' },
     ]);
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     expect(sent.body.card).toMatchObject({ label: '확정', headline: '인사팀에 휴가 요청을 보냈어요' });
     expect(sent.body.card.fields).toContainEqual({ name: '쓸 날', value: '11월 3일(화) 하루 · 11월 4일(수) 오전 반차 · 연차 1.5일' });
 
@@ -232,7 +232,7 @@ describe('공가 요청(11/1)', () => {
     const { t, haneul, jihu } = await setup();
     const before = await remainingOf(haneul);
     const sent = await sendOfficial(haneul, { leave: { days: [{ date: '2026-11-03', kind: 'full' }], type: 'official', officialReason: 'reserve' } });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     expect(sent.body.card).toMatchObject({ headline: '인사팀에 공가 요청을 보냈어요' });
     expect(sent.body.card.fields).toContainEqual({ name: '공가 사유', value: '예비군·민방위 훈련' });
     expect(sent.body.card.fields).toContainEqual({ name: '쓸 날', value: '11월 3일(화) 하루 · 공가 1일' });
@@ -304,7 +304,7 @@ describe('답장(ADR-24)', () => {
     expect(notes.map((x) => x.title)).toContain('인사팀이 문의에 답장했어요 · 재직증명서 발급');
     expect(JSON.stringify(notes)).not.toContain('REPLYCANARY3');
     // 키 같은 글은 답장에도 넣지 못해요(ADR-11).
-    expect((await jihu.call('POST', `/api/navi/inquiries/${item!.id}/reply`, { text: '비밀번호는 abc123!@#이에요', requestId: requestId() })).status).toBe(400);
+    expect((await jihu.call('POST', `/api/navi/inquiries/${item!.id}/reply`, { text: '비밀번호는 abc123!@#이에요', requestId: requestId() })).status).toBe(422);
   });
 
   it('7일이 지나면 문의와 답장이 같이 지워져요(ADR-21)', async () => {

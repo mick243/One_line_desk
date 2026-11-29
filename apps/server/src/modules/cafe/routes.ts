@@ -183,7 +183,12 @@ export function registerCafeRoutes(app: FastifyInstance, ctx: AppContext, desk: 
       preHandler: facilities,
       schema: { body: { type: 'object', required: ['name', 'priceWon', 'options'], additionalProperties: false, properties: MENU_BODY } },
     },
-    async (req) => desk.billing.addMenu(req.deskUser!, req.body),
+    async (req, reply) => {
+      // 새로 만들면 201이에요(11/29 REST 정리).
+      const item = await desk.billing.addMenu(req.deskUser!, req.body);
+      reply.code(201);
+      return item;
+    },
   );
   app.put<{ Params: { id: string }; Body: CafeMenuInput }>(
     '/api/cafe/menu/:id',

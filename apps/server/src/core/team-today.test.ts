@@ -119,7 +119,7 @@ describe('[11/25] 오늘 우리 팀 한 줄', () => {
     await t.ctx.ops.setFlag('ops-test', 'teamSchedule', false);
     const doyun = await t.loginAs(MOCK.dev);
     expect(((await doyun.call('GET', '/api/home/team-today')).body as TeamTodayResponse).enabled).toBe(false);
-    expect((await doyun.call('GET', '/api/home/team-today/people')).status).toBe(409);
+    expect((await doyun.call('GET', '/api/home/team-today/people')).status).toBe(403);
     expect(calls.n).toBe(0);
     expect(await accessRows(t, 'team.headcount')).toHaveLength(0);
   });

@@ -189,7 +189,7 @@ function checked(text: string, max: number, what: string): string {
   if (!trimmed) throw new DeskError('bad-request', 400, `${what}을 적어 주세요`);
   if (trimmed.length > max) throw new DeskError('bad-request', 400, `${what}은 ${max}자까지 적을 수 있어요`);
   const result = checkInput(trimmed);
-  if (result.locks.length) throw new DeskError('locked', 400, `보낼 수 없는 글자가 있어요: ${[...new Set(result.locks.map((l) => l.message))].join(' · ')}`);
+  if (result.locks.length) throw new DeskError('locked', 422, `보낼 수 없는 글자가 있어요: ${[...new Set(result.locks.map((l) => l.message))].join(' · ')}`);
   return result.text;
 }
 
@@ -337,7 +337,7 @@ export function createInquiryService(ctx: AppContext) {
      * 휴가 요청(leave)은 분장표 행의 주인 부서(인사팀)로 가고, 받은 팀이 보낸 사람 남은 연차를 그 요청 안에서만 봐요(ADR-24).
      */
     async send(user: DeskUser, req: InquiryRequest): Promise<{ status: 'done'; card: Card }> {
-      if (ctx.ops.get().modules.navi === 'off') throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+      if (ctx.ops.get().modules.navi === 'off') throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
       if (!ctx.rateLimiter.hit(user.pseudonymId, 'inquiry')) throw new DeskError('rate-limited', 429, '요청이 많아요. 잠시 뒤에 다시 보내 주세요');
       const today = kstDate(ctx.now());
       const leaveType = req.leave ? checkedLeaveType(req.leave) : null;

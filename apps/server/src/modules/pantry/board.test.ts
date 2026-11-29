@@ -127,7 +127,7 @@ describe('게시: 묻기·초안은 판에 쓰지 못해요(ADR-04)', () => {
 
     // 고친 이름의 건강 정보는 공통 검사 잠금이라 core plans.direct()가 처리기 전에 내용 없이 400으로 막아요(ADR-11).
     const res = await postVia(me, '젤리 요청', '알레르기 없는 젤리');
-    expect(res).toMatchObject({ status: 400, body: { error: 'locked' } });
+    expect(res).toMatchObject({ status: 422, body: { error: 'locked' } });
     expect(JSON.stringify(res.body)).not.toContain('알레르기');
     expect(await count(t, 'pantry_cards')).toBe(0);
     expect(await count(t, 'plans')).toBe(0);
@@ -238,7 +238,7 @@ describe('게시: 묻기·초안은 판에 쓰지 못해요(ADR-04)', () => {
 
     t.ctx.ops.patchValues({ rateLimitPerMinute: 10_000 });
     await t.ctx.ops.setModule('p_operator', 'pantry', 'off');
-    expect((await me.call('GET', '/api/pantry/board')).status).toBe(409);
+    expect((await me.call('GET', '/api/pantry/board')).status).toBe(403);
     const off = await me.call('POST', '/api/plans/direct', { proposalToken: second.proposalToken, edits: { itemName: '종이컵' } });
     expect(off.body).toMatchObject({ status: 'blocked', card: { label: '막힘' } });
     expect(await count(t, 'pantry_cards')).toBe(1);

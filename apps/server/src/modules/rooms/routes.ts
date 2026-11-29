@@ -133,7 +133,7 @@ export function registerRoomRoutes(app: FastifyInstance, ctx: AppContext, desk: 
   const today = () => kstIso(ctx.now()).slice(0, 10);
 
   app.get<{ Querystring: { date?: string } }>(
-    '/api/rooms/list',
+    '/api/rooms',
     { preHandler: ctx.guards.user, schema: { querystring: { type: 'object', additionalProperties: false, properties: { date: DATE } } } },
     async (req): Promise<RoomListResponse> => desk.directory(req.query.date ?? today()),
   );

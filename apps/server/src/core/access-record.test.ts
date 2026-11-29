@@ -61,7 +61,7 @@ describe('접속기록(C-2)', () => {
       reason: '시험',
       requestId: randomUUID(),
     });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     const finance = await t.loginAs(MOCK.staff);
     const inbox = (await finance.call('GET', '/api/navi/inquiries/inbox')).body as { enabled: boolean; items: { id: string }[] };
     expect(inbox.enabled).toBe(true);

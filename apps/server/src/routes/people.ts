@@ -17,7 +17,7 @@ export function registerPeopleRoutes(app: FastifyInstance, ctx: AppContext) {
     '/api/people/search',
     { preHandler: ctx.guards.user, schema: { body: BODY } },
     async (req): Promise<PeopleSearchResponse> => {
-      if (!roomsWriteOn(ctx.ops.get())) throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+      if (!roomsWriteOn(ctx.ops.get())) throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
       return search(ctx, req);
     },
   );

@@ -107,7 +107,7 @@ describe('운영자 전용 직원 검색(11/4 사용자 결정)', () => {
     const op = await t.loginAs(MOCK.operator);
     const dev = await t.loginAs(MOCK.dev);
     expect((await op.call('PUT', '/api/ops/flag', { flag: 'roomsWrite', value: false })).status).toBe(200);
-    expect((await op.call('POST', '/api/people/search', { query: '하늘' })).status).toBe(409);
+    expect((await op.call('POST', '/api/people/search', { query: '하늘' })).status).toBe(403);
     expect((await dev.call('POST', '/api/ops/people/search', { query: '하늘' })).status).toBe(403);
     const res = await op.call('POST', '/api/ops/mcp/people/disconnect', { ref: (await pick(op, '하늘')).ref });
     expect(res.status).toBe(200);

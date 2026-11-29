@@ -56,7 +56,7 @@ describe('반차 오전·오후 보내기(ADR-24 개정)', () => {
       { date: '2026-11-04', kind: 'half', half: 'am' },
       { date: '2026-11-03', kind: 'full' },
     ]);
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     expect(sent.body.card.fields).toContainEqual({ name: '쓸 날', value: '11월 3일(화) 하루 · 11월 4일(수) 오전 반차 · 11월 5일(목) 오후 반차 · 연차 2일' });
     const [item] = await inbox(jihu);
     expect(item).toMatchObject({ question: '휴가 신청 · 11월 3일(화) 하루 · 11월 4일(수) 오전 반차 · 11월 5일(목) 오후 반차' });
@@ -85,7 +85,7 @@ describe('반차 오전·오후 보내기(ADR-24 개정)', () => {
       { date: '2026-11-04', kind: 'half', half: 'pm' },
       { date: '2026-11-04', kind: 'half', half: 'am' },
     ]);
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     expect(sent.body.card.fields).toContainEqual({ name: '쓸 날', value: '11월 4일(수) 하루 · 연차 1일' });
     expect((await inbox(jihu))[0]!.leave).toMatchObject({ days: [{ date: '2026-11-04', kind: 'full' }], total: 1 });
 
@@ -105,14 +105,14 @@ describe('반차 오전·오후 보내기(ADR-24 개정)', () => {
 
   it('[반차-4] 겹침은 오전·오후 단위로 봐요: 근태 기록에 오전 반차가 있으면 오후 반차는 되고 오전 반차·하루는 막아요', async () => {
     const { haneul, jihu } = await setup();
-    expect((await sendLeave(haneul, [{ date: '2026-11-04', kind: 'half', half: 'am' }])).status).toBe(200);
+    expect((await sendLeave(haneul, [{ date: '2026-11-04', kind: 'half', half: 'am' }])).status).toBe(201);
     await approveFirst(jihu);
 
     const am = await sendLeave(haneul, [{ date: '2026-11-04', kind: 'half', half: 'am' }]);
     expect(am.status).toBe(409);
     expect(am.body.message).toBe('이미 근태 기록에 있는 날이에요: 11월 4일(수) 오전 반차');
     expect((await sendLeave(haneul, [{ date: '2026-11-04', kind: 'full' }])).status).toBe(409);
-    expect((await sendLeave(haneul, [{ date: '2026-11-04', kind: 'half', half: 'pm' }])).status).toBe(200);
+    expect((await sendLeave(haneul, [{ date: '2026-11-04', kind: 'half', half: 'pm' }])).status).toBe(201);
     // 하루 예정(11월 6일)에는 오전·오후 어느 쪽도 안 돼요.
     expect((await sendLeave(haneul, [{ date: '2026-11-06', kind: 'half', half: 'pm' }])).status).toBe(409);
     // 오후도 승인하면 그날은 다 찼어요.
@@ -122,7 +122,7 @@ describe('반차 오전·오후 보내기(ADR-24 개정)', () => {
 
   it('[반차-4] 근태 기록의 오전·오후 모르는 반차는 하루로 봐서 어느 쪽도 막아요. 승인할 때도 오전·오후 단위로 다시 봐요', async () => {
     const { t, haneul, jihu } = await setup();
-    expect((await sendLeave(haneul, [{ date: '2026-11-05', kind: 'half', half: 'pm' }])).status).toBe(200);
+    expect((await sendLeave(haneul, [{ date: '2026-11-05', kind: 'half', half: 'pm' }])).status).toBe(201);
     // 보낸 뒤 근태 기록에 그날 오전 반차가 들어왔어요(그룹웨어에서 직접 넣음): 승인은 겹치지 않아 돼요.
     await t.ctx.adapters.leave.recordUses({ idpSubject: MOCK.staff, email: 'haneul@corp.example' }, [{ date: '2026-11-05', kind: 'half', half: 'am' }]);
     await approveFirst(jihu);
@@ -175,7 +175,7 @@ describe('반차 오전·오후 보내기(ADR-24 개정)', () => {
         sickReason: 'clinic',
       },
     });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     await approveFirst(jihu);
     expect(recordUses.mock.calls[0]![1]).toEqual([
       { date: '2026-11-03', kind: 'full', type: 'sick' },

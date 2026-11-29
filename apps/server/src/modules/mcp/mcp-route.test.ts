@@ -338,6 +338,8 @@ describe('MCP 경로의 경계', () => {
     for (let i = 0; i < limit; i += 1) expect((await callTool(t, at, 'notices_search', { query: '공지' })).statusCode).toBe(200);
     const res = await callTool(t, at, 'notices_search', { query: '공지' });
     expect(res.statusCode).toBe(429);
+    // 언제 다시 해도 되는지 알려요(11/29). 횟수 창이 1분이에요.
+    expect(res.headers['retry-after']).toBe('60');
     expect((await callTool(t, at, 'rooms_find_free', ROOMS_ARGS)).statusCode).toBe(200);
   });
 
