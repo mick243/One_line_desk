@@ -203,7 +203,7 @@ export function createJointService(ctx: AppContext, invites: InviteService) {
       requestId: string,
       channels: { calendar: boolean; slack: boolean } = { calendar: false, slack: false },
     ): Promise<{ ok: true; invited: number }> {
-      if (!writeOn(ctx.ops.get())) throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+      if (!writeOn(ctx.ops.get())) throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
       if (!/^\d{1,18}$/.test(id)) throw new DeskError('not-found', 404, '그 요청을 찾지 못했어요');
       const now = ctx.now();
       const subjects = [...new Set(people.map((ref) => readPersonRef(ctx.config.pseudonymSecret, ref, user.pseudonymId, now)))];

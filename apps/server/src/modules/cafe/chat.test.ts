@@ -243,7 +243,7 @@ describe('[F4-1] 홈 채팅 주문', () => {
       expect(JSON.stringify(res.headers)).not.toContain(canary);
       // 카드의 제안 토큰을 열어 확인 시트를 만들어도 문장은 plan에 들어가지 않아요.
       const card = (res.json() as HomeAskResponse).cards.find((c) => c.actions.primary?.type === 'propose');
-      if (card) expect((await staff.call('POST', '/api/plans', { proposalToken: proposeOf(card).proposalToken })).status).toBe(200);
+      if (card) expect((await staff.call('POST', '/api/plans', { proposalToken: proposeOf(card).proposalToken })).status).toBe(201);
     }
     const { rows: tables } = await t.db.query<{ table_name: string }>('select table_name from information_schema.tables where table_schema = current_schema()');
     expect(tables.length).toBeGreaterThan(10);

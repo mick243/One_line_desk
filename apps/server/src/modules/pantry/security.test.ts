@@ -100,7 +100,7 @@ describe('[H1] 사람이 쓴 글은 등급 1이라 무보관 계약 전에는 �
     expire(t);
 
     const key = await me.call('POST', '/api/plans/direct', { proposalToken: action.proposalToken, edits: { itemName: 'AKIAABCDEFGHIJKLMNOP' } });
-    expect(key).toMatchObject({ status: 400, body: { error: 'locked' } });
+    expect(key).toMatchObject({ status: 422, body: { error: 'locked' } });
     expect(JSON.stringify(key.body)).not.toContain('AKIA');
 
     const phone = await me.call('POST', '/api/plans/direct', { proposalToken: action.proposalToken, edits: { itemName: '보리차 010-9876-5432' } });

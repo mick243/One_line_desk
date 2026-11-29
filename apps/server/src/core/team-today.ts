@@ -95,7 +95,7 @@ export function createTeamToday(ctx: AppContext) {
     },
 
     async people(user: DeskUser, from: From): Promise<TeamTodayPeopleResponse> {
-      if (!ctx.ops.get().teamSchedule || !user.department) throw new DeskError('feature-off', 409, '이 회사에서는 팀 현황을 보여 주지 않아요');
+      if (!ctx.ops.get().teamSchedule || !user.department) throw new DeskError('feature-off', 403, '이 회사에서는 팀 현황을 보여 주지 않아요');
       const d = await load(user.department);
       if (d && d.members.length <= TEAM_TODAY_SMALL) throw new DeskError('small-team', 409, '팀이 작아 이름은 보여 주지 않아요');
       const today = kstDate(ctx.now());

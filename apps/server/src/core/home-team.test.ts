@@ -247,7 +247,7 @@ describe('[팀 일정] 홈 채팅 같은 팀 일정(11/3)', () => {
     expect(JSON.stringify(sua)).not.toMatch(/서준|하은/);
 
     // 회의실 현황 화면(남의 예약)은 같은 팀이어도 그대로 "예약됨"이고 이름이 없어요(ADR-06).
-    const list = (await doyun.call('GET', '/api/rooms/list')).body as RoomListResponse;
+    const list = (await doyun.call('GET', '/api/rooms')).body as RoomListResponse;
     const roomId = list.rooms.find((x) => x.name === r.roomName)!.id;
     const day = await doyun.call('GET', `/api/rooms/${roomId}/day`);
     expect(day.status).toBe(200);
@@ -327,7 +327,7 @@ describe('[팀 일정] 홈 채팅 같은 팀 일정(11/3)', () => {
       requestId: randomUUID(),
       leave: { days: [{ date: '2026-10-27', kind: 'full' }] },
     });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     const pending = await home(doyun, '내일 우리 팀 부재');
     expect(pending).toMatchObject({ headline: '내일 개발팀에 등록된 일정이 없어요', team: { shown: true, entries: [] } });
 
@@ -366,7 +366,7 @@ describe('[팀 일정] 홈 채팅 같은 팀 일정(11/3)', () => {
         requestId: randomUUID(),
         leave: { days: [{ date: '2026-10-27', kind: 'half', half }] },
       });
-      expect(res.status).toBe(200);
+      expect(res.status).toBe(201);
     };
     await send(HAEUN, 'am');
     await send(SEOJUN, 'pm');
@@ -475,7 +475,7 @@ describe('[팀 일정] 홈 채팅 같은 팀 일정(11/3)', () => {
     expect(await accessRows(t)).toEqual([]);
     expect((await t.ctx.audit.recent(5)).map((a) => a.action ?? a.result)).toContain('teamSchedule.set');
     expect((await doyun.call('GET', '/api/navi/away')).body).toEqual({ enabled: false, items: [] });
-    expect((await setAway(doyun, 'outside', '2026-10-26T14:00:00+09:00', '2026-10-26T18:00:00+09:00')).status).toBe(409);
+    expect((await setAway(doyun, 'outside', '2026-10-26T14:00:00+09:00', '2026-10-26T18:00:00+09:00')).status).toBe(403);
     // 홈의 "나 오후에 외근이야"도 마이 페이지로 옮기지 않아요(닫힌 기능).
     expect((await home(doyun, '나 오후에 외근이야')).intent).toBe('unknown');
   });

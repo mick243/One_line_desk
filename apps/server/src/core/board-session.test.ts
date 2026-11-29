@@ -75,7 +75,7 @@ describe('[ADR-20 시험] 카페 판 전용 로그인', () => {
 
     await t.ctx.ops.setModule('p_test-operator', 'cafeteria', 'off');
     const off = await boardLogin(t);
-    expect(off.res.statusCode).toBe(409);
+    expect(off.res.statusCode).toBe(403);
     expect(t.ctx.sessions.size).toBe(0);
     // 막힌 로그인은 접속기록에 로그인으로 남지 않아요.
     expect(await accessRows(t)).toEqual([]);

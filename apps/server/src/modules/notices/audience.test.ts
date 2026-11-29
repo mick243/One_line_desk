@@ -389,7 +389,7 @@ describe('자동 보내기 스위치(운영, 기본 끔)', () => {
     await op.call('PUT', '/api/ops/switch', { module: 'notices', value: 'link' });
     expect(await t.ctx.services.notices!.ingest!(notice('2층 정수기 교체', '2층 정수기를 바꿔요.'))).toEqual({ copied: true, audience: null });
     const seoyeon = await t.loginAs(MOCK.facilities);
-    expect((await seoyeon.call('GET', '/api/notices/audience')).status).toBe(409);
+    expect((await seoyeon.call('GET', '/api/notices/audience')).status).toBe(403);
   });
 });
 

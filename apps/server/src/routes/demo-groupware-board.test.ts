@@ -44,7 +44,7 @@ describe('가상 그룹웨어 게시판 → 공지 사본 → 대상 제안 → 
     const t = await setup();
     const haneul = await t.loginAs(MOCK.staff);
     const res = await haneul.call('POST', '/api/demo/groupware/board/posts', { title: '3층 화장실 공사 안내', body: BODY, requestId: requestId() });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     const posted = res.body as DemoBoardPostResponse;
     expect(posted.copy).toEqual({ copied: true, audience: 'pending', by: 'rule' });
     expect(posted.post).toMatchObject({
@@ -118,7 +118,7 @@ describe('가상 그룹웨어 게시판 → 공지 사본 → 대상 제안 → 
     // 8일이 지나 세션이 끊겼어요. 다시 들어와요.
     const again = await t.loginAs(MOCK.staff);
     const locked = await again.call('POST', '/api/demo/groupware/board/posts', { title: '공지', body: '내용이에요', requestId: requestId() });
-    expect(locked.status).toBe(409);
+    expect(locked.status).toBe(403);
     expect(locked.body).toMatchObject({ error: 'demo-locked' });
   });
 
@@ -146,7 +146,7 @@ describe('가상 그룹웨어 게시판 → 공지 사본 → 대상 제안 → 
       body: '비밀번호: hunter2 로 들어오세요',
       requestId: requestId(),
     });
-    expect(locked.status).toBe(400);
+    expect(locked.status).toBe(422);
     const empty = await haneul.call('POST', '/api/demo/groupware/board/posts', { title: ' ', body: '본문', requestId: requestId() });
     expect(empty.status).toBe(400);
     // 게시판 고르기·수정·삭제 같은 게시판 기능은 없어요(11/6 사용자 결정: 시연 무대로만). 모르는 칸은 400이에요.

@@ -215,7 +215,7 @@ describe('[F1] 담당 카드', () => {
       reason: '은행 제출용이에요',
       requestId: 'req-canary-01',
     });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     expect(await dumpDb(t)).not.toContain(canary);
   });
 });
@@ -308,7 +308,7 @@ describe('[F1-8·R8] 받는 곳을 바꿔 보낸 기록(11/2 ADR-26, 옛 틀렸�
   it('[F1 완료 기준] 기록은 여섯 칸뿐이고 사용자 ID·가명 ID·글이 없어요. 시각은 날 단위예요', async () => {
     const t = await setup();
     const me = await t.loginAs(MOCK.dev);
-    expect((await reroute(me, 'FIN-01', 'HR-01')).status).toBe(200);
+    expect((await reroute(me, 'FIN-01', 'HR-01')).status).toBe(201);
 
     const { rows } = await t.db.query('select * from navi_feedback');
     expect(rows).toHaveLength(1);
@@ -356,7 +356,7 @@ describe('[F1-8·R8] 받는 곳을 바꿔 보낸 기록(11/2 ADR-26, 옛 틀렸�
     const me = await t.loginAs(MOCK.dev);
     const before = await chartRows(t);
     const cardBefore = (await ask(t, me, '법인카드 잃어버렸어요')).cards[0];
-    for (const to of [null, null, 'GA-01', 'HR-01']) expect((await reroute(me, 'FIN-01', to)).status).toBe(200);
+    for (const to of [null, null, 'GA-01', 'HR-01']) expect((await reroute(me, 'FIN-01', to)).status).toBe(201);
     expect((await t.db.query('select count(*)::int as n from navi_feedback')).rows[0]).toEqual({ n: 4 });
     expect(await chartRows(t)).toEqual(before);
     expect((await ask(t, me, '법인카드 잃어버렸어요')).cards[0]).toEqual(cardBefore);

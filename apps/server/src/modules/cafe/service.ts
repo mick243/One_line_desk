@@ -58,7 +58,7 @@ const OrderParamsSchema = z.strictObject({
 });
 type OrderParams = z.infer<typeof OrderParamsSchema>;
 
-const featureOff = () => new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+const featureOff = () => new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
 const closed = () => new DeskError('cafe-closed', 409, CAFE_TEXT.closed);
 const slotPast = () => new DeskError('slot-past', 409, '고른 픽업 시간이 지났어요. 다시 골라 주세요');
 const priceChanged = () => new DeskError('price-changed', 409, '메뉴 값이 바뀌었어요. 다시 골라 주세요');

@@ -59,7 +59,7 @@ export function registerAwayRoutes(app: FastifyInstance, ctx: AppContext) {
     },
     async (req): Promise<AwayListResponse> => {
       const user = req.deskUser!;
-      if (!awayOn(ctx.ops.get())) throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+      if (!awayOn(ctx.ops.get())) throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
       const now = ctx.now();
       const start = Date.parse(req.body.start);
       const end = Date.parse(req.body.end);

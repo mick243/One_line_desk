@@ -220,7 +220,7 @@ describe('leave_prepare 휴가 신청 준비', () => {
     expect(await count(t, 'plans')).toBe(0);
 
     // 링크로는 plan을 만들거나 바로 실행할 수 없어요. 보내기는 양식의 확인 시트 [보내기]뿐이에요.
-    expect((await user.call('POST', '/api/plans', { proposalToken: token })).status).toBe(409);
+    expect((await user.call('POST', '/api/plans', { proposalToken: token })).status).toBe(403);
     expect((await user.call('POST', '/api/plans/direct', { proposalToken: token, edits: {} })).status).toBe(400);
     await expect(t.ctx.plans.auto(user.me as never, 'navi', 'leave-link', peeked.params, 'req-leave-0001')).rejects.toThrow();
     expect(await count(t, 'navi_inquiries')).toBe(0);
@@ -325,7 +325,7 @@ describe('pantry_find_similar 탕비실 요청 찾기', () => {
     expect(JSON.stringify(res.body)).not.toContain('p_demo_');
     expect(await count(t, 'pantry_votes')).toBe(votes);
     expect(await count(t, 'plans')).toBe(0);
-    expect((await user.call('POST', '/api/plans', { proposalToken: token })).status).toBe(409);
+    expect((await user.call('POST', '/api/plans', { proposalToken: token })).status).toBe(403);
     expect((await user.call('POST', '/api/plans/direct', { proposalToken: token, edits: {} })).status).toBe(400);
     expect(await count(t, 'pantry_votes')).toBe(votes);
 
@@ -414,7 +414,7 @@ describe('rooms_find_equipment 장비 대여 확인', () => {
     expect(await count(t, 'plans')).toBe(0);
 
     // MCP 링크 토큰 자체로는 plan·바로 실행·자동 실행이 모두 막혀요(자동 실행 허용 목록을 MCP로 넓히지 않아요).
-    expect((await user.call('POST', '/api/plans', { proposalToken: token })).status).toBe(409);
+    expect((await user.call('POST', '/api/plans', { proposalToken: token })).status).toBe(403);
     expect((await user.call('POST', '/api/plans/direct', { proposalToken: token, edits: {} })).status).toBe(400);
     await expect(t.ctx.plans.auto(user.me as never, 'rooms', 'rent-link', peeked.params, 'req-rent-0001')).rejects.toThrow();
     expect(await count(t, 'room_equipment_loans')).toBe(0);

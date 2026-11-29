@@ -108,7 +108,7 @@ describe('등록', () => {
       headers: { cookie: op.cookie, 'x-csrf-token': op.csrf },
       payload: { appName: 'ChatGPT', kind: 'confidential', redirectUris: [CHATGPT_REDIRECT] },
     });
-    expect(res.statusCode).toBe(200);
+    expect(res.statusCode).toBe(201);
     expect(res.headers['cache-control']).toBe('no-store');
     const body = res.json();
     expect(body.client).toMatchObject({ appName: 'ChatGPT', kind: 'confidential', securityApproved: false, demoOnly: false, people: 0, devices: 0 });
@@ -131,7 +131,7 @@ describe('등록', () => {
     const bad = await op.call('POST', '/api/ops/mcp/clients', { appName: 'CLI', kind: 'public', redirectUris: ['https://evil.example.test/cb'] });
     expect(bad).toMatchObject({ status: 400, body: { error: 'bad-request' } });
     const ok = await op.call('POST', '/api/ops/mcp/clients', { appName: 'Gemini CLI', kind: 'public', redirectUris: ['http://localhost/callback'] });
-    expect(ok.status).toBe(200);
+    expect(ok.status).toBe(201);
     expect(ok.body.clientSecret).toBeUndefined();
     expect(ok.body.client).toMatchObject({ kind: 'public', redirectUris: ['http://localhost/callback'] });
     const row = (await t.db.query('select client_secret_hash, public_client from mcp_clients where client_id = $1', [ok.body.client.clientId])).rows[0];

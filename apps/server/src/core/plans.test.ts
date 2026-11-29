@@ -158,9 +158,9 @@ describe('plan: 쓰기마다 사람 확인 한 번(ADR-03, R2)', () => {
 
   it('[ADR-11 시험] 고친 값도 공통 검사를 다시 지나야 해요(만료된 토큰도)', async () => {
     const token = plans.propose(user(), 'rooms', 'test-post', { name: '타' });
-    await expect(plans.direct(user(), token, { name: 'AKIAABCDEFGHIJKLMNOP' })).rejects.toMatchObject({ status: 400 });
+    await expect(plans.direct(user(), token, { name: 'AKIAABCDEFGHIJKLMNOP' })).rejects.toMatchObject({ status: 422 });
     clock += 11 * 60 * 1000;
-    await expect(plans.direct(user(), token, { name: 'AKIAABCDEFGHIJKLMNOP' })).rejects.toMatchObject({ status: 400 });
+    await expect(plans.direct(user(), token, { name: 'AKIAABCDEFGHIJKLMNOP' })).rejects.toMatchObject({ status: 422 });
     expect((await db.query('select * from plans')).rows).toHaveLength(0);
   });
 

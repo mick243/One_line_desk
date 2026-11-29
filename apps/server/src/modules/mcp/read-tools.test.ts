@@ -146,7 +146,7 @@ describe('navi_find_team 받을 팀 찾기', () => {
     expect((await t.db.query('select count(*)::int as n from plans')).rows[0]).toEqual({ n: 0 });
 
     // 링크로는 plan을 만들거나 바로 실행할 수 없어요. 보내기는 양식의 확인 시트 [보내기]뿐이에요.
-    expect((await user.call('POST', '/api/plans', { proposalToken: token })).status).toBe(409);
+    expect((await user.call('POST', '/api/plans', { proposalToken: token })).status).toBe(403);
     expect((await user.call('POST', '/api/plans/direct', { proposalToken: token })).status).toBe(400);
     expect((await t.db.query('select count(*)::int as n from navi_inquiries')).rows[0]).toEqual({ n: 0 });
 
@@ -250,7 +250,7 @@ describe('my_requests_status 내 요청 상태', () => {
       reason: '사유카나리S5T 은행 제출용이에요',
       requestId: 'req-mine-0001',
     });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     const hr = await t.loginAs(MOCK.hr);
     const inbox = (await hr.call('GET', '/api/navi/inquiries/inbox')).body;
     const id = inbox.items[0].id as string;

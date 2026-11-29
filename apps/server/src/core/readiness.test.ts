@@ -193,7 +193,7 @@ describe('보관 기간 지우기(L-33, ADR-21 7일)', () => {
     await t.modules.find((m) => m.kind === 'navi')!.seed!();
     const doyun = await t.loginAs(MOCK.dev);
     const sent = await doyun.call('POST', '/api/navi/inquiries', { rowId: 'FIN-01', question: '보관 시험 문의', reason: '보관 시험', requestId: randomUUID() });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     expect(await count(t, 'navi_inquiries')).toBe(1);
     expect(await count(t, 'notifications')).toBeGreaterThan(0);
 

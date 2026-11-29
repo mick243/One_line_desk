@@ -35,7 +35,7 @@ describe('회의실 둘러보기', () => {
   it('[회의실 둘러보기] 방 카드 목록에 그림·정원·설비가 있고, 층 순서예요', async () => {
     const t = await setup();
     const me = await t.loginAs(MOCK.staff);
-    const res = await me.call('GET', '/api/rooms/list');
+    const res = await me.call('GET', '/api/rooms');
     expect(res.status).toBe(200);
     const body = res.body as RoomListResponse;
     expect(body).toMatchObject({ date: TODAY, mock: true, linkOnly: false });
@@ -50,15 +50,15 @@ describe('회의실 둘러보기', () => {
   it('[회의실 둘러보기] 오늘은 지금 상태(비어 있음·다음 예약 / 사용 중·비는 시각), 다른 날은 예약 수예요', async () => {
     const t = await setup();
     const me = await t.loginAs(MOCK.staff);
-    const at9 = (await me.call('GET', '/api/rooms/list')).body as RoomListResponse;
+    const at9 = (await me.call('GET', '/api/rooms')).body as RoomListResponse;
     expect(at9.rooms.find((r) => r.id === 'r-3c')!.status).toEqual({ kind: 'free-now', nextBusyAt: '10:00' });
     expect(at9.rooms.find((r) => r.id === 'r-3a')!.status).toEqual({ kind: 'free-now', nextBusyAt: null });
 
     t.advance(90 * MINUTE); // 10:30
-    const at1030 = (await me.call('GET', '/api/rooms/list')).body as RoomListResponse;
+    const at1030 = (await me.call('GET', '/api/rooms')).body as RoomListResponse;
     expect(at1030.rooms.find((r) => r.id === 'r-3c')!.status).toEqual({ kind: 'busy-now', freeAt: '11:00' });
 
-    const tomorrow = (await me.call('GET', `/api/rooms/list?date=${TOMORROW}`)).body as RoomListResponse;
+    const tomorrow = (await me.call('GET', `/api/rooms?date=${TOMORROW}`)).body as RoomListResponse;
     expect(tomorrow.rooms.find((r) => r.id === 'r-2b')!.status).toEqual({ kind: 'day', bookings: 1 });
   });
 
@@ -87,7 +87,7 @@ describe('회의실 둘러보기', () => {
     ]);
     for (const b of theirs.blocks) expect(Object.keys(b).sort()).toEqual(['end', 'mine', 'start']);
 
-    const all = JSON.stringify([mine, theirs, (await other.call('GET', '/api/rooms/list')).body]);
+    const all = JSON.stringify([mine, theirs, (await other.call('GET', '/api/rooms')).body]);
     for (const secret of LEDGER_SECRETS) expect(all).not.toContain(secret);
   });
 
@@ -117,9 +117,9 @@ describe('회의실 둘러보기', () => {
     const t = await setup();
     await t.ctx.ops.setModule('p_test_operator', 'rooms', 'link');
     const me = await t.loginAs(MOCK.staff);
-    const body = (await me.call('GET', '/api/rooms/list')).body as RoomListResponse;
+    const body = (await me.call('GET', '/api/rooms')).body as RoomListResponse;
     expect(body).toMatchObject({ linkOnly: true, rooms: [] });
     expect(body.link).toBeTruthy();
-    expect((await me.call('GET', '/api/rooms/r-3c/day')).status).toBe(409);
+    expect((await me.call('GET', '/api/rooms/r-3c/day')).status).toBe(403);
   });
 });

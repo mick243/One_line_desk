@@ -171,7 +171,7 @@ describe('홈 AI 채팅: 나에게 해당하는 일(ADR-27)', () => {
     const doyun = await t.loginAs(MOCK.dev);
     const haneul = await t.loginAs(MOCK.staff);
     const room = await reserveAndInvite(doyun);
-    expect((await sendLeave(haneul)).status).toBe(200);
+    expect((await sendLeave(haneul)).status).toBe(201);
 
     for (const text of [
       '이번 주 내 일정 뭐 있어?',
@@ -193,7 +193,7 @@ describe('홈 AI 채팅: 나에게 해당하는 일(ADR-27)', () => {
   it('[ADR-27·ADR-18 시험] 휴가는 본인 요청의 종류·상태·날만 보이고, 연차 숫자는 0건이에요. "남은 연차 보기"는 본인 휴가 카드로 가는 버튼이에요', async () => {
     const t = await setup();
     const haneul = await t.loginAs(MOCK.staff);
-    expect((await sendLeave(haneul)).status).toBe(200);
+    expect((await sendLeave(haneul)).status).toBe(201);
     const res = await home(haneul, '내 휴가 어떻게 됐어?');
     expect(res.items).toEqual([
       {
@@ -223,7 +223,7 @@ describe('홈 AI 채팅: 나에게 해당하는 일(ADR-27)', () => {
       reason: '제출용',
       requestId: randomUUID(),
     });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
 
     const inbox = await home(jihu, '받은 문의 있어?');
     expect(inbox.items).toEqual([
@@ -438,7 +438,7 @@ describe('홈 질문 해석: 게이트웨이(ADR-10·27)', () => {
     const doyun = await t.loginAs(MOCK.dev);
     const room = await reserveAndInvite(doyun);
     const haneul = await t.loginAs(MOCK.staff);
-    expect((await sendLeave(haneul)).status).toBe(200);
+    expect((await sendLeave(haneul)).status).toBe(201);
     provider.inputs.length = 0;
 
     const text = '이번 주 내 일정 뭐 있어?';
@@ -474,7 +474,7 @@ describe('홈 질문 해석: 게이트웨이(ADR-10·27)', () => {
     const provider = new RecordingProvider('anthropic', { intent: 'mine', period: 'next-week', kinds: ['leave'], moveTo: null });
     const t = await setup({ contract: true, provider });
     const haneul = await t.loginAs(MOCK.staff);
-    expect((await sendLeave(haneul)).status).toBe(200);
+    expect((await sendLeave(haneul)).status).toBe(201);
     // 규칙이면 "모름"일 문장이어도 모델 해석(다음 주 휴가)을 따라요.
     const res = await home(haneul, '그거 어떻게 돼 가나 몰라');
     expect(res).toMatchObject({ intent: 'mine', by: 'ai', period: 'next-week', kinds: ['leave'] });

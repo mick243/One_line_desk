@@ -35,11 +35,11 @@ describe('입력 검사 다섯 경로(L-39)', () => {
     const ask = await me.call('POST', '/api/ask', { text, kind: 'navi' });
     expect(ask.status, 'ask').toBe(control ? 400 : 422);
     const inquiry = await me.call('POST', '/api/navi/inquiries', { rowId: 'FIN-01', question: text, reason: '입력 검사 시험', requestId: randomUUID() });
-    expect(inquiry.status, 'inquiry').toBe(400);
+    expect(inquiry.status, 'inquiry').toBe(control ? 400 : 422);
     const draft = await me.call('POST', '/api/pantry/draft', { text });
     expect(draft.status, 'draft').toBe(control ? 400 : 422);
     const post = await me.call('POST', '/api/plans/direct', { proposalToken: postToken, edits: { itemName: text } });
-    expect(post.status, 'post').toBe(400);
+    expect(post.status, 'post').toBe(control ? 400 : 422);
     const chat = await me.call('POST', '/api/rooms/chat', { text, requestId: randomUUID() });
     expect(chat.status, 'chat').toBe(control ? 400 : 422);
     const itHelp = await me.call('POST', '/api/navi/it-help', { text });
@@ -49,7 +49,7 @@ describe('입력 검사 다섯 경로(L-39)', () => {
     expect(home.status, 'home').toBe(control ? 400 : 422);
     // 회의 초대 [못 가요] 사유(ADR-17 보강): 사유 검사는 회의를 찾기 전에 해서, 잠긴 글로는 DB를 보지 않아요.
     const decline = await me.call('POST', '/api/rooms/invites/1/decline', { reason: text, requestId: randomUUID() });
-    expect(decline.status, 'decline').toBe(400);
+    expect(decline.status, 'decline').toBe(control ? 400 : 422);
     for (const res of [ask, inquiry, draft, post, chat, itHelp, home, decline]) expect(res.body.message).not.toContain(text.trim());
   });
 
@@ -64,7 +64,7 @@ describe('입력 검사 다섯 경로(L-39)', () => {
 
   it('글 방향 문자는 지운 글로 저장해요(QA-19)', async () => {
     const sent = await me.call('POST', '/api/navi/inquiries', { rowId: 'FIN-01', question: '\u202Egnp.exe 끝', reason: '표시 시험', requestId: randomUUID() });
-    expect(sent.status).toBe(200);
+    expect(sent.status).toBe(201);
     const { rows } = await t.db.query<{ question: string }>("select question from navi_inquiries where reason = '표시 시험'");
     expect(rows.map((r) => r.question)).toEqual(['gnp.exe 끝']);
   });

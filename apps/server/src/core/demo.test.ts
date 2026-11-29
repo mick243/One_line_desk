@@ -26,7 +26,7 @@ describe('시연 배포(배포 준비 회의 A8·쟁점 5)', () => {
         reason: '시연 확인',
         requestId: 'req-demo-0001',
       });
-      expect(inquiry).toEqual({ status: 409, body: { error: 'demo-locked', message: '시연에서는 보내지 않아요' } });
+      expect(inquiry).toEqual({ status: 403, body: { error: 'demo-locked', message: '시연에서는 보내지 않아요' } });
       const { rows } = await t.db.query<{ n: number }>('select count(*)::int as n from navi_inquiries');
       expect(rows[0]!.n).toBe(0);
 

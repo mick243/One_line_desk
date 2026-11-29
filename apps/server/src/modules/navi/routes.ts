@@ -48,12 +48,12 @@ import type { NaviService } from './service';
 const CHART_BODY_LIMIT = 512 * 1024;
 const CHART_CSV_MAX = 400_000;
 
-const featureOff = () => new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+const featureOff = () => new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
 /**
  * 11/6 사용자 결정(A안): 앱 안 휴가 결재(휴가 요청 보내기·승인·반려)는 DESK_LEAVE_IN_APP=true(개발·시험)일 때만 열려요.
  * 팀장 결재 단계가 없어서 운영에서는 켤 수 없어요(config.ts). 휴가 신청·결재는 회사 그룹웨어가 해요.
  */
-const leaveInAppOff = () => new DeskError('leave-in-app-off', 409, '휴가 신청·결재는 그룹웨어에서 해요. 앱에서는 신청 전 확인만 해요');
+const leaveInAppOff = () => new DeskError('leave-in-app-off', 403, '휴가 신청·결재는 그룹웨어에서 해요. 앱에서는 신청 전 확인만 해요');
 
 export function registerNaviRoutes(app: FastifyInstance, ctx: AppContext, navi: NaviService, inquiries: InquiryService, itHelp: ItHelpService) {
   const owner = [ctx.guards.user, ctx.guards.role('chart-owner')];
@@ -339,10 +339,13 @@ export function registerNaviRoutes(app: FastifyInstance, ctx: AppContext, navi: 
     async (req, reply) => {
       // 명단 밖으로 넓힌 시연은 여러 사람이 같은 가상 직원으로 들어와서, 저장한 문의를 받는 팀 가상 직원으로 들어온 남이 봐요.
       // 그래서 저장하지 않고 알려 줘요(10/29 배포 준비 회의 쟁점 5).
-      if (ctx.config.demoWide) return reply.code(409).send({ error: 'demo-locked', message: '시연에서는 보내지 않아요' });
+      if (ctx.config.demoWide) return reply.code(403).send({ error: 'demo-locked', message: '시연에서는 보내지 않아요' });
       // 휴가 요청(ADR-24)은 앱 안 휴가 결재가 켜졌을 때만이에요(11/6 A안). 일반 문의는 그대로예요.
       if (req.body.leave && !ctx.config.leaveInApp) throw leaveInAppOff();
-      return inquiries.send(req.deskUser!, req.body);
+      const sent = await inquiries.send(req.deskUser!, req.body);
+      // 새로 보낸 문의는 201이에요(11/29 REST 정리). 같은 requestId로 다시 보내도 같은 결과예요.
+      reply.code(201);
+      return sent;
     },
   );
 
@@ -429,7 +432,7 @@ export function registerNaviRoutes(app: FastifyInstance, ctx: AppContext, navi: 
       },
     },
     async (req, reply) => {
-      if (ctx.config.demoWide) return reply.code(409).send({ error: 'demo-locked', message: '시연에서는 보내지 않아요' });
+      if (ctx.config.demoWide) return reply.code(403).send({ error: 'demo-locked', message: '시연에서는 보내지 않아요' });
       const out = await inquiries.reply(req.deskUser!, req.params.id, req.body);
       await ctx.access.record({
         pseudonymId: req.deskUser!.pseudonymId,

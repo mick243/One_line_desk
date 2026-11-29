@@ -38,7 +38,7 @@ let n = 0;
 const requestId = () => `req-${Date.now().toString(36)}-${(n += 1)}`;
 const send = async (me: Session, rowId: string | null, question: string) => {
   const res = await me.call('POST', '/api/navi/inquiries', { rowId, question, reason: '업무에 필요해요', requestId: requestId() });
-  expect(res.status, question).toBe(200);
+  expect(res.status, question).toBe(201);
 };
 const inbox = async (me: Session) => ((await me.call('GET', '/api/navi/inquiries/inbox')).body as InquiryListResponse).items;
 const byQuestion = (items: InquiryItem[], q: string) => items.find((i) => i.question.startsWith(q))!;

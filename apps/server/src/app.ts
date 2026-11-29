@@ -196,6 +196,8 @@ export async function buildApp(opts: BuildOptions) {
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
     if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+    // 요청이 많아요(429, 11/29): 언제 다시 해도 되는지 Retry-After로 알려요. 횟수 창이 1분이라 늦어도 60초 뒤면 풀려요.
+    if (reply.statusCode === 429 && !reply.hasHeader('retry-after')) reply.header('retry-after', '60');
     if (!reply.hasHeader('content-security-policy')) reply.header('content-security-policy', NON_HTML_CSP);
   });
 

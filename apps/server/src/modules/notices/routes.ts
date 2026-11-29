@@ -13,7 +13,7 @@ export function registerNoticeRoutes(app: FastifyInstance, ctx: AppContext, audi
   const user = ctx.guards.user;
   const facilities = [ctx.guards.user, ctx.guards.role('facilities')];
   const on = () => {
-    if (ctx.ops.get().modules.notices !== 'on') throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+    if (ctx.ops.get().modules.notices !== 'on') throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
   };
 
   // 공지 탭 "새 공지": 제목·게시일·원문 링크와 나에게 알림이 간 공지인지만이에요.

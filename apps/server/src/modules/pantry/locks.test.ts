@@ -198,7 +198,7 @@ describe('[L10] 주문안을 동시에 두 번 만들어도 500이 없어요', (
     await post(fakeUser('a'), '원두');
     const facilities = await t.loginAs(MOCK.facilities);
     const both = await Promise.all([60_000, 70_000].map((budget) => facilities.call('POST', '/api/pantry/order/plans', { budget })));
-    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(both.map((r) => r.status)).toEqual([201, 201]);
     const { rows } = await t.db.query<{ status: string }>('select status from pantry_order_plans order by status');
     expect(rows.map((r) => r.status)).toEqual(['draft', 'replaced']);
   });

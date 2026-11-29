@@ -62,7 +62,10 @@ export function registerMcpOpsRoutes(app: FastifyInstance, ctx: AppContext, mcp:
     async (req, reply): Promise<McpClientCreateResponse> => {
       // 비밀이 실린 응답이라 어디에도 캐시하지 않아요.
       reply.header('cache-control', 'no-store');
-      return admin.addClient(deps, actor(req), req.body);
+      const created = await admin.addClient(deps, actor(req), req.body);
+      // 새로 만들면 201이에요(11/29 REST 정리).
+      reply.code(201);
+      return created;
     },
   );
 

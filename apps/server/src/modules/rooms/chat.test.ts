@@ -666,7 +666,7 @@ describe('현황·장비 현황', () => {
   it('점검 중인 설비는 찾기 조건에 맞지 않고, 총무만 상태를 바꿔요', async () => {
     const t = await setup();
     const staff = await t.loginAs(MOCK.staff);
-    const list = (await staff.call('GET', '/api/rooms/list?date=2026-10-27')).body as RoomListResponse;
+    const list = (await staff.call('GET', '/api/rooms?date=2026-10-27')).body as RoomListResponse;
     expect(list.rooms.find((r) => r.id === 'r-5a')).toMatchObject({ equipment: [], repairs: ['화상회의'] });
 
     const found = await t.ctx.services.rooms!.findFree({ date: '2026-10-27', start: '15:00', minutes: 60, people: 2, equipment: ['화상회의'] });
@@ -676,12 +676,12 @@ describe('현황·장비 현황', () => {
     const fm = await t.loginAs(MOCK.facilities);
     expect((await fm.call('PUT', '/api/rooms/r-5a/facilities', { facility: '화이트보드', status: 'repair' })).status).toBe(400);
     expect((await fm.call('PUT', '/api/rooms/r-5a/facilities', { facility: '화상회의', status: 'ok' })).status).toBe(200);
-    const after = (await staff.call('GET', '/api/rooms/list?date=2026-10-27')).body as RoomListResponse;
+    const after = (await staff.call('GET', '/api/rooms?date=2026-10-27')).body as RoomListResponse;
     expect(after.rooms.find((r) => r.id === 'r-5a')).toMatchObject({ equipment: ['화상회의'], repairs: [] });
 
     // 다시 시드해도 총무가 바꾼 값은 그대로예요.
     await t.modules.find((m) => m.kind === 'rooms')!.seed!();
-    const again = (await staff.call('GET', '/api/rooms/list?date=2026-10-27')).body as RoomListResponse;
+    const again = (await staff.call('GET', '/api/rooms?date=2026-10-27')).body as RoomListResponse;
     expect(again.rooms.find((r) => r.id === 'r-5a')!.repairs).toEqual([]);
   });
 

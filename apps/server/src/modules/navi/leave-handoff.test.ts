@@ -140,10 +140,10 @@ describe('신청 전 카드(11/6 A안): 숫자는 서버 규칙이에요', () =>
       requestId: 'req-handoff-0001',
       leave: { days: [{ date: '2026-10-30', kind: 'full' }] },
     });
-    expect(sent).toMatchObject({ status: 409, body: { error: 'leave-in-app-off' } });
+    expect(sent).toMatchObject({ status: 403, body: { error: 'leave-in-app-off' } });
     const jihu = await t.loginAs(MOCK.hr);
     expect(await jihu.call('POST', '/api/navi/inquiries/1/decision', { decision: 'approved' })).toMatchObject({
-      status: 409,
+      status: 403,
       body: { error: 'leave-in-app-off' },
     });
     expect((await t.db.query<{ n: number }>('select count(*)::int as n from navi_inquiries')).rows[0]!.n).toBe(0);
@@ -154,7 +154,7 @@ describe('신청 전 카드(11/6 A안): 숫자는 서버 규칙이에요', () =>
       reason: '은행 제출',
       requestId: 'req-handoff-0002',
     });
-    expect(general.status).toBe(200);
+    expect(general.status).toBe(201);
 
     // 바로 하기 [휴가 신청하기]는 양식 대신 신청 전 카드(날 없이)예요.
     const start = (await haneul.call('GET', '/api/navi/leave/start')).body as LeaveStartResponse;

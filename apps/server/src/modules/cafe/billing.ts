@@ -74,7 +74,7 @@ function randomText(letters: string, length: number): string {
   return Array.from({ length }, () => letters[randomInt(letters.length)]).join('');
 }
 
-const featureOff = () => new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+const featureOff = () => new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
 
 /** 메뉴 이름·옵션 다듬기와 검사. 공통 입력 검사(ADR-11)에 걸리면 내용 없이 거부해요. */
 function cleanMenu(input: CafeMenuInput): { name: string; priceWon: number; options: string[]; aliases: string[] | null } {
@@ -90,7 +90,7 @@ function cleanMenu(input: CafeMenuInput): { name: string; priceWon: number; opti
     const r = checkInput(t);
     return r.locks.length > 0 || Object.values(r.masked).some((n) => n > 0) || r.text !== t;
   };
-  if ([name, ...options].some(blocked)) throw new DeskError('locked', 400, '올릴 수 없는 글자가 있어요');
+  if ([name, ...options].some(blocked)) throw new DeskError('locked', 422, '올릴 수 없는 글자가 있어요');
   if (!Number.isInteger(input.priceWon) || input.priceWon < 0 || input.priceWon > CAFE_BILLING_LIMITS.maxPriceWon)
     throw new DeskError('bad-menu', 400, `직원가는 0~${wonText(CAFE_BILLING_LIMITS.maxPriceWon)} 사이로 적어 주세요`);
   // 줄임말(11/17): 빠졌으면 null(바꾸기는 지금 것 그대로, 더하기는 없음)이에요. 겹침 검사는 메뉴 잠금 안에서 해요.

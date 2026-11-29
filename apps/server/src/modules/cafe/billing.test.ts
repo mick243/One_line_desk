@@ -81,7 +81,7 @@ async function planFor(
   const p = await propose(me, lines);
   expect(p.status).toBe(200);
   const created = await me.call('POST', '/api/plans', { proposalToken: p.body.proposalToken });
-  expect(created.status).toBe(200);
+  expect(created.status).toBe(201);
   if (created.body.status !== 'sheet') throw new Error('확인 시트가 아니에요');
   return { planId: created.body.planId, sheet: created.body.sheet };
 }
@@ -445,8 +445,8 @@ describe('[F4-11] 총무 정산 화면(등급 2 예외)', () => {
   it('[ADR-29] 카페가 꺼지면 정산 화면도 닫혀요(409)', async () => {
     const { t, facilities } = await octoberBills();
     await t.ctx.ops.setModule('p_test-operator', 'cafeteria', 'off');
-    expect((await facilities.call('GET', '/api/cafe/settle')).status).toBe(409);
-    expect((await csv(t, facilities, '2026-10')).status).toBe(409);
+    expect((await facilities.call('GET', '/api/cafe/settle')).status).toBe(403);
+    expect((await csv(t, facilities, '2026-10')).status).toBe(403);
   });
 
   it('[F4-11] 정산 화면에 이름·청구액·입금 코드·납부 상태가 보이고, 이름은 저장하지 않고 그때 붙여요', async () => {
@@ -586,7 +586,7 @@ describe('[F4-2] 메뉴·직원가 관리(총무)', () => {
   it('메뉴를 더하고 이름·직원가·옵션·파는지를 바꿔요. 값이 바뀌면 이미 연 확인 시트는 막히고, 공통 입력 검사를 지나야 해요', async () => {
     const { t, staff, facilities } = await setup();
     const added = await facilities.call('POST', '/api/cafe/menu', { name: ' 쑥라테 ', priceWon: 3300, options: ['아이스', '핫'] });
-    expect(added.status).toBe(200);
+    expect(added.status).toBe(201);
     expect(added.body).toMatchObject({ name: '쑥라테', priceWon: 3300, options: ['아이스', '핫'], active: true, soldOut: false });
     const id = added.body.id as string;
     expect((await view(staff)).menu.find((m) => m.id === id)).toMatchObject({ name: '쑥라테', priceWon: 3300 });
@@ -605,8 +605,8 @@ describe('[F4-2] 메뉴·직원가 관리(총무)', () => {
     expect((await settle(facilities)).menu.find((m) => m.id === id)).toMatchObject({ active: false });
 
     // 입력 검사: 전화번호·주민번호 같은 글자, 같은 옵션 두 번, 너무 긴 이름은 거부해요.
-    expect((await facilities.call('POST', '/api/cafe/menu', { name: '라테 900101-1234567', priceWon: 3000, options: [] })).status).toBe(400);
-    expect((await facilities.call('POST', '/api/cafe/menu', { name: '라테', priceWon: 3000, options: ['someone@corp.example'] })).status).toBe(400);
+    expect((await facilities.call('POST', '/api/cafe/menu', { name: '라테 900101-1234567', priceWon: 3000, options: [] })).status).toBe(422);
+    expect((await facilities.call('POST', '/api/cafe/menu', { name: '라테', priceWon: 3000, options: ['someone@corp.example'] })).status).toBe(422);
     expect((await facilities.call('POST', '/api/cafe/menu', { name: '라테', priceWon: 3000, options: ['핫', '핫'] })).status).toBe(400);
     expect((await facilities.call('POST', '/api/cafe/menu', { name: '라'.repeat(41), priceWon: 3000, options: [] })).status).toBe(400);
     expect((await facilities.call('POST', '/api/cafe/menu', { name: '라테', priceWon: -1, options: [] })).status).toBe(400);

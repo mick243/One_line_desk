@@ -79,7 +79,7 @@ describe('직원 검색(ADR-17)', () => {
     await t.ctx.ops.setFlag('ops-test', 'roomsWrite', roomsWrite);
     for (const query of ['가상', '팀', '개발', '']) {
       const res = await doyun.call('POST', '/api/people/search', { query });
-      expect(res.status, query).toBe(409);
+      expect(res.status, query).toBe(403);
       expect(res.body).toEqual({ error: 'feature-off', message: '지금은 이 기능이 꺼져 있어요' });
     }
     await t.ctx.ops.setModule('ops-test', 'rooms', 'on');
@@ -271,7 +271,7 @@ describe('못 가요 사유·대신 부탁(11/4)', () => {
     const { t, doyun, seojun, reservationId } = await invited();
     expect((await seojun.call('POST', `/api/rooms/invites/${reservationId}/response`, { response: 'declined' })).status).toBe(400);
     expect((await decline(seojun, reservationId, { reason: '   ' })).status).toBe(400);
-    expect((await decline(seojun, reservationId, { reason: '주민번호 900101-1234567 확인 때문에요' })).status).toBe(400);
+    expect((await decline(seojun, reservationId, { reason: '주민번호 900101-1234567 확인 때문에요' })).status).toBe(422);
     expect((await decline(seojun, reservationId, { reason: '같은 시간에 고객 미팅이 있어요' })).body).toEqual({ ok: true, delegated: false });
 
     const mine = (await doyun.call('GET', '/api/rooms/my-reservations')).body as MyReservationsResponse;

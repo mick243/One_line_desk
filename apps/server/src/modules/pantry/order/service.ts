@@ -102,7 +102,7 @@ export class OrderService {
   constructor(private readonly ctx: AppContext) {}
 
   private ensureOn(): void {
-    if (this.ctx.ops.get().modules.pantry !== 'on') throw new DeskError('feature-off', 409, '지금은 이 기능이 꺼져 있어요');
+    if (this.ctx.ops.get().modules.pantry !== 'on') throw new DeskError('feature-off', 403, '지금은 이 기능이 꺼져 있어요');
   }
 
   async view(planId: string, q: Queryable = this.ctx.db): Promise<OrderPlanView> {
