@@ -2,6 +2,7 @@ import type { Card, HomeAskResponse, PlanConfirmResponse, PlanCreateResponse } f
 import { afterEach, describe, expect, it } from 'vitest';
 import { AiGateway, FakeProvider, type LlmProvider, type ProviderResult, type StructuredRequest } from '../../core/ai/gateway';
 import { interpretByRules } from '../../core/home';
+import { pseudonymize } from '../../core/pseudonym';
 import { createTestApp, MOCK } from '../../testing';
 import { linesByRules, menuWords, modelInput, pickupByRules, readByRules, sameOrder } from './chat';
 import { CAFE_MENU_FIXTURES } from './fixtures';
@@ -446,11 +447,11 @@ describe('[11/26] "늘 먹던 걸로": 메뉴 없이 다시 주문', () => {
     expect(interpretByRules('늘 먹던 걸로', [], null).moveTo).not.toBe('cafe');
   });
 
-  it('[ADR-29 시험] 규칙 길: 내 마지막 주문으로 [확인하고 주문하기] 카드를 채워요. 주문은 들어가지 않고, "AI 정리"는 붙지 않아요', async () => {
+  it('[ADR-29 시험] 규칙 길: "지난번처럼"은 내 마지막 주문으로 [확인하고 주문하기] 카드를 채워요. 주문은 들어가지 않고, "AI 정리"는 붙지 않아요', async () => {
     const { t, staff } = await setup();
     await order(staff, PREV);
     const before = await counts(t);
-    const card = (await home(staff, '늘 먹던 걸로')).cards[0]!;
+    const card = (await home(staff, '지난번처럼 부탁해')).cards[0]!;
     expect(card.fields).toEqual(
       expect.arrayContaining([
         { name: '메뉴', value: '아메리카노(아이스) × 1 · 카페라테(핫) × 2' },
@@ -501,5 +502,61 @@ describe('[11/26] "늘 먹던 걸로": 메뉴 없이 다시 주문', () => {
     expect(sent.input).toBe(modelInput(text, MENU));
     for (const secret of ['× 2', '× 1', '지난', '주문 기록', '원']) expect(sent.input, secret).not.toContain(secret);
     expect(sent.system).toContain('reorder');
+  });
+});
+
+describe('[12/8 ADR-29 보강] "늘 먹던 걸로" = 최근 3달 동안 가장 많이 시킨 메뉴', () => {
+  const ICE = { menuId: 'americano', qty: 1, options: ['아이스'] };
+  const LATTE_HOT = { menuId: 'latte', qty: 1, options: ['핫'] };
+  const menuOf = (card: Card) => card.fields.find((f) => f.name === '메뉴')?.value;
+  const noteOf = (card: Card) => card.fields.find((f) => f.name === '알아 둘 것')?.value;
+
+  it('"늘·평소" 말은 가장 많이 시킨 메뉴 한 잔, "지난번" 말은 마지막 주문이에요', async () => {
+    const { t, staff } = await setup();
+    await order(staff, [ICE]);
+    await order(staff, [ICE]);
+    await order(staff, [LATTE_HOT]);
+    const before = await counts(t);
+    for (const text of ['늘 먹던 걸로', '평소처럼 하나', '항상 마시던 거']) {
+      const card = (await home(staff, text)).cards[0]!;
+      expect(menuOf(card), text).toBe('아메리카노(아이스) × 1');
+      expect(noteOf(card), text).toBe('최근 3달 동안 가장 많이 시킨 메뉴로 채웠어요');
+      expect(proposeOf(card).text).toBe('확인하고 주문하기');
+    }
+    expect(menuOf((await home(staff, '지난번처럼 하나')).cards[0]!)).toBe('카페라테(핫) × 1');
+    expect(await counts(t)).toEqual(before);
+  });
+
+  it('3달 동안 3잔이 안 되면 마지막 주문으로 채워요', async () => {
+    const { staff } = await setup();
+    await order(staff, [{ menuId: 'latte', qty: 2, options: ['핫'] }]);
+    const card = (await home(staff, '늘 먹던 걸로')).cards[0]!;
+    expect(menuOf(card)).toBe('카페라테(핫) × 2');
+    expect(noteOf(card)).toBe('지난번 주문과 같은 메뉴로 채웠어요');
+  });
+
+  it('지워진 주문의 셈(cafe_usual_counts)도 3달 안 것만 더하고, 남의 셈은 보지 않아요', async () => {
+    const { t, staff } = await setup();
+    await order(staff, [ICE]);
+    const me = pseudonymize(t.ctx.config.pseudonymSecret, MOCK.staff);
+    const other = pseudonymize(t.ctx.config.pseudonymSecret, MOCK.dev);
+    // 지금은 2026-10: 8·9·10월이 3달이에요. 7월 셈과 남의 셈은 세지 않아요.
+    await t.db.query(
+      `insert into cafe_usual_counts (pseudonym_id, month, menu_id, options, cups) values
+        ($1, '2026-09', 'latte', '{핫}', 2), ($1, '2026-07', 'vanilla-latte', '{}', 9), ($2, '2026-10', 'vanilla-latte', '{}', 9)`,
+      [me, other],
+    );
+    expect(menuOf((await home(staff, '늘 먹던 걸로')).cards[0]!)).toBe('카페라테(핫) × 1');
+  });
+
+  it('가장 많이 시킨 메뉴가 품절이면 다른 메뉴로 바꾸지 않고 안내해요', async () => {
+    const { t, staff } = await setup();
+    await order(staff, [ICE]);
+    await order(staff, [ICE]);
+    await order(staff, [LATTE_HOT]);
+    await t.db.query("update cafe_menu set sold_out = true where id = 'americano'");
+    const card = (await home(staff, '늘 먹던 걸로')).cards[0]!;
+    expect(card.headline).toBe('늘 드시던 메뉴가 지금은 없거나 품절이에요. 카페에서 골라 주세요');
+    expect(card.actions.primary?.type).not.toBe('propose');
   });
 });

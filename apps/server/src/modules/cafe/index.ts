@@ -16,6 +16,8 @@ export function createCafeModule(ctx: AppContext): DeskModule {
     orderCards: (user, text) => desk.orderCards(user, text),
     spendCard: (user) => desk.billing.spend(user),
   };
+  // 퇴사로 끊기면 "늘 먹던 걸로" 셈(3달 보관)을 바로 지워요(12/8).
+  (ctx.services.departed ??= []).push((pseudonymId) => repo.deleteUsualCountsOf(ctx.db, pseudonymId));
   // 총무 아침 요약(11/25): 처리 전 한도 요청·[못 받았어요] 수만 내놓아요.
   (ctx.services.facilitiesPending ??= []).push(
     { label: '카페 한도 요청', page: 'cafe-settle', count: async () => (await repo.facilitiesPending(ctx.db)).limitRequests },
@@ -30,6 +32,7 @@ export function createCafeModule(ctx: AppContext): DeskModule {
     seed: () => desk.seed(),
     // 서버의 한 시간 회차(app.ts runRetention)에서 청구서 발행·청구 알림·보관 지우기를 같이 해요(최대 한 시간 늦을 수 있어요).
     // 보관(ADR-21 예외, ADR-29 사용자 승인): 취소 주문 7일, [입금 확인] 7일 뒤 청구서·그 달 주문, 한도 요청 7일, 늘린 한도는 그 달까지.
+    // "늘 먹던 걸로" 셈(cafe_usual_counts, 12/8 사용자 결정)은 3달·퇴사하면 바로.
     retention: () => desk.billing.run(),
   };
 }

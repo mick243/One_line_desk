@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { kstDate, MCP_SCOPES, type McpScope } from '@one-line-desk/shared';
 import { z } from 'zod';
 import type { AppContext } from '../../context';
-import { endEverything } from '../../core/guard';
+import { endEmployment } from '../../core/guard';
 import { pseudonymize } from '../../core/pseudonym';
 import type { ToolDef } from '../../core/tool-registry';
 import * as counts from './counts';
@@ -309,7 +309,7 @@ export class McpAuth {
       this.employmentConfirmedAt.set(pseudonymId, this.ctx.now());
       return true;
     }
-    await endEverything(this.ctx, pseudonymId);
+    await endEmployment(this.ctx, pseudonymId);
     await this.ctx.audit.record({ pseudonymId, channel: 'auth', action: 'employment.recheck', result: 'ended' });
     await counts.count(this.ctx.db, this.ctx.now(), 'employment.ended', clientId);
     return false;

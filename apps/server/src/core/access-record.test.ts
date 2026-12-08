@@ -101,7 +101,11 @@ describe('접속기록(C-2)', () => {
     await t.loginAs(MOCK.dev);
     await expect(t.db.query("update access_log set action = 'logout'")).rejects.toThrow('cannot be changed');
     await expect(t.db.query('delete from access_log')).rejects.toThrow('kept for a year');
-    await t.db.query("insert into access_log (at, pseudonym_id, action) values (now() - interval '400 days', 'p_old', 'login')");
+    // 지우기는 앱 시계(t.now(), 시험에선 고정)로, 지우기 막는 트리거는 DB 시계(now())로 1년을 재요. 두 시계 모두에서 1년이 지난 줄이어야
+    // 실제 날짜가 흘러도(예: 시험 시계 10월 · 오늘 12월) 결과가 같아요.
+    await t.db.query("insert into access_log (at, pseudonym_id, action) values (least(now(), $1::timestamptz) - interval '400 days', 'p_old', 'login')", [
+      new Date(t.now()).toISOString(),
+    ]);
     await t.ctx.access.purge();
     expect((await rows(t)).map((r) => r.pseudonym_id)).toEqual([pseudonymize(t.ctx.config.pseudonymSecret, MOCK.dev)]);
   });

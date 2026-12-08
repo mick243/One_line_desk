@@ -275,6 +275,11 @@ export interface FacilitiesPendingSource {
 }
 
 export interface Services {
+  /**
+   * 재직 재확인에서 퇴사로 끊긴 사람의 기록을 지우는 일(12/8). 7일보다 오래 두는 표를 가진 모듈이 넣어요(카페 "늘 먹던 걸로" 셈).
+   * 모든 기기 로그아웃에서는 부르지 않아요.
+   */
+  departed?: ((pseudonymId: string) => Promise<void>)[];
   /** 총무 아침 요약(core/facilities-digest.ts)이 모으는 확인 대기 수. 모듈이 init 전에 넣어요. */
   facilitiesPending?: FacilitiesPendingSource[];
   rooms?: RoomsService;
