@@ -717,7 +717,8 @@ describe('[12/8 ADR-29 보강] "늘 먹던 걸로" 셈(cafe_usual_counts)', () =
     // 칸은 가명 ID·달·메뉴·옵션·잔 수뿐이에요(시각·금액·주문 번호·IdP 주체 없음).
     const cols = (
       await t.db.query<{ column_name: string }>(
-        "select column_name from information_schema.columns where table_name = 'cafe_usual_counts' order by column_name",
+        // 실제 PostgreSQL 시험은 시험마다 스키마가 따로라서 지금 스키마 것만 봐요.
+        "select column_name from information_schema.columns where table_schema = current_schema() and table_name = 'cafe_usual_counts' order by column_name",
       )
     ).rows.map((r) => r.column_name);
     expect(cols).toEqual(['cups', 'menu_id', 'month', 'options', 'pseudonym_id']);
