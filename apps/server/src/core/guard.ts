@@ -125,7 +125,7 @@ export function createGuards(ctx: GuardCtx): AppContext['guards'] {
     const recheckMs = ctx.ops.get().values.employmentRecheckSeconds * 1000;
     if (ctx.now() - session.lastEmploymentCheckAt >= recheckMs) {
       if (!(await ctx.adapters.idp.isActive(session.idpSubject))) {
-        await endEverything(ctx, session.pseudonymId);
+        await endEmployment(ctx, session.pseudonymId);
         await ctx.audit.record({ pseudonymId: session.pseudonymId, channel: 'auth', action: 'employment.recheck', result: 'ended' });
         return reply.code(401).send(LOGIN_REQUIRED);
       }
@@ -180,6 +180,12 @@ async function resolveUser(ctx: Omit<AppContext, 'guards'>, session: DeskSession
     roles: computeRoles(profile, owners),
     ...(profile.email ? { email: profile.email } : {}),
   };
+}
+
+/** 퇴사(재직 재확인에서 재직이 아님): 모두 끊고, 모듈이 오래 두는 그 사람 기록을 지워요(12/8, services.departed). */
+export async function endEmployment(ctx: Pick<AppContext, 'sessions' | 'services'>, pseudonymId: string): Promise<void> {
+  await endEverything(ctx, pseudonymId);
+  for (const forget of ctx.services.departed ?? []) await forget(pseudonymId);
 }
 
 /** 모든 기기 로그아웃·퇴사: 웹 세션과 MCP 승인을 모두 끊어요(ADR-13·15). */

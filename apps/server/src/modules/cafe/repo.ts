@@ -546,16 +546,68 @@ export async function salesOf(q: Queryable, month: string): Promise<{ day: strin
 /**
  * 보관(ADR-21 예외, ADR-29 사용자 승인): [입금 확인]하고 7일 지난 청구서와 그 사람 그 달 주문을 같이 지워요(알림 기록은 청구서와 같이).
  * 미납 청구서와 그 달 주문은 남아요.
+ * "늘 먹던 걸로"(12/8): 지우는 주문 가운데 취소·청구에서 뺀 것을 빼고, 메뉴·옵션 묶음의 잔 수만 cafe_usual_counts에 더해요.
+ * 지우기와 더하기가 한 문장이라 둘 중 하나만 되는 일이 없어요.
  */
 export async function purgePaid(q: Queryable, before: number): Promise<void> {
   await q.query(
-    `with gone as (delete from cafe_bills where status = 'paid' and paid_at < $1 returning pseudonym_id, month)
-     delete from cafe_orders o using gone
-      where o.pseudonym_id = gone.pseudonym_id
-        and o.order_day >= to_date(gone.month || '-01', 'YYYY-MM-DD')
-        and o.order_day < (to_date(gone.month || '-01', 'YYYY-MM-DD') + interval '1 month')`,
+    `with gone as (delete from cafe_bills where status = 'paid' and paid_at < $1 returning pseudonym_id, month),
+     dropped as (
+       delete from cafe_orders o using gone
+        where o.pseudonym_id = gone.pseudonym_id
+          and o.order_day >= to_date(gone.month || '-01', 'YYYY-MM-DD')
+          and o.order_day < (to_date(gone.month || '-01', 'YYYY-MM-DD') + interval '1 month')
+       returning o.pseudonym_id, o.order_day, o.items, o.status, o.missed_status),
+     lines as (
+       select d.pseudonym_id, to_char(d.order_day, 'YYYY-MM') as month, i ->> 'menuId' as menu_id,
+              coalesce((select array_agg(x order by x) from jsonb_array_elements_text(i -> 'options') x), '{}'::text[]) as options,
+              (i ->> 'qty')::int as qty
+         from dropped d cross join lateral jsonb_array_elements(d.items) i
+        where d.status <> 'cancelled' and d.missed_status is distinct from 'removed')
+     insert into cafe_usual_counts (pseudonym_id, month, menu_id, options, cups)
+     select pseudonym_id, month, menu_id, options, sum(qty)::int from lines group by 1, 2, 3, 4
+     on conflict (pseudonym_id, month, menu_id, options) do update set cups = cafe_usual_counts.cups + excluded.cups`,
     [iso(before)],
   );
+}
+
+// ── "늘 먹던 걸로"(12/8, ADR-29 보강) ─────────────────
+
+/** 셈 표에서 본 한 묶음. 달만 있고 시각·금액은 없어요. */
+export interface UsualCount {
+  month: string;
+  menuId: string;
+  options: string[];
+  cups: number;
+}
+
+/** 지우기 전 주문 가운데 "늘 먹던 것"에 세는 것(취소·청구에서 뺀 것 빼고). 본인 것만, fromDay(한국 날짜)부터예요. */
+export async function usualLiveOrders(q: Queryable, pseudonymId: string, fromDay: string): Promise<{ items: OrderItem[]; createdAt: number }[]> {
+  const { rows } = await q.query<{ items: OrderItem[]; createdAt: number }>(
+    `select items, (extract(epoch from created_at) * 1000)::float8 as "createdAt"
+       from cafe_orders where pseudonym_id = $1 and ${BILLED} and order_day >= $2::date`,
+    [pseudonymId, fromDay],
+  );
+  return rows;
+}
+
+/** 셈 표에서 본인 것, fromMonth('YYYY-MM')부터 */
+export async function usualCounts(q: Queryable, pseudonymId: string, fromMonth: string): Promise<UsualCount[]> {
+  const { rows } = await q.query<UsualCount>(
+    'select month, menu_id as "menuId", options, cups from cafe_usual_counts where pseudonym_id = $1 and month >= $2',
+    [pseudonymId, fromMonth],
+  );
+  return rows;
+}
+
+/** 셈 표는 이번 달과 지난 2달만 둬요. fromMonth보다 앞 달을 지워요. */
+export async function purgeUsualCounts(q: Queryable, fromMonth: string): Promise<void> {
+  await q.query('delete from cafe_usual_counts where month < $1', [fromMonth]);
+}
+
+/** 퇴사로 끊긴 사람의 셈을 바로 지워요. */
+export async function deleteUsualCountsOf(q: Queryable, pseudonymId: string): Promise<void> {
+  await q.query('delete from cafe_usual_counts where pseudonym_id = $1', [pseudonymId]);
 }
 
 /** 한도 요청은 처리(대기 중이면 만든) 뒤 7일에 지워요. */

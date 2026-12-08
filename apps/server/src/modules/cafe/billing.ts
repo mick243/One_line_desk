@@ -54,6 +54,11 @@ export function prevMonth(month: string): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
+/** "늘 먹던 걸로"가 보는 첫 달: 이번 달(한국)과 지난 2달, 모두 3달이에요(12/8 사용자 결정). */
+export function usualFromMonth(now: number): string {
+  return prevMonth(prevMonth(monthOfDay(kstDate(now))));
+}
+
 /** "10월"(올해가 아니면 "2025년 12월") */
 export function monthLabel(month: string, today: string): string {
   const [y, m] = month.split('-');
@@ -500,7 +505,7 @@ export class CafeBilling {
    * 2. 알림: 기한 다음 날 한 번, 그 뒤 주 1회(미납인 동안). 보낸 기록이 있어 다시 돌아도 한 번이에요.
    * 1·2는 카페가 '켬'일 때만 해요(끔·링크만이면 청구 화면이 없어서요). 켜지면 밀린 달을 한꺼번에 청구해요.
    * 3. 보관 지우기는 늘 해요: 취소 주문 7일, [입금 확인] 7일 뒤 청구서·그 달 주문, 한도 요청 7일, 지난달 늘린 한도,
-   *    [못 받았어요]로 청구에서 뺀 주문 7일(3묶음).
+   *    [못 받았어요]로 청구에서 뺀 주문 7일(3묶음), "늘 먹던 걸로" 셈은 3달(12/8).
    */
   async run(): Promise<void> {
     const db = this.ctx.db;
@@ -515,6 +520,8 @@ export class CafeBilling {
     await repo.purgeLimitRequests(db, cutoff);
     await repo.purgeRemovedMissed(db, cutoff);
     await repo.purgeMonthLimits(db, monthOfDay(kstDate(now)));
+    // "늘 먹던 걸로" 셈(12/8): 이번 달과 지난 2달만 둬요.
+    await repo.purgeUsualCounts(db, usualFromMonth(now));
   }
 
   /** 지난달까지 청구서가 없는 주문을 청구해요. 주문 잠금 안에서 해서, 막 들어오는 주문과 섞이지 않아요. */

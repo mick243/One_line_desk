@@ -15,6 +15,7 @@ import {
   type PlanSheet,
   wonText,
   type CafeOrderLineInput,
+  isCafeUsual,
 } from '@one-line-desk/shared';
 import { z } from 'zod';
 import type { AppContext } from '../../context';
@@ -22,11 +23,12 @@ import type { Queryable } from '../../core/db';
 import { DeskError } from '../../core/errors';
 import type { ExecContext, ExecOutcome, PlanHandler } from '../../core/module';
 import type { DeskUser } from '../../core/user';
-import { CafeBilling, type CafeGate } from './billing';
+import { CafeBilling, type CafeGate, usualFromMonth } from './billing';
 import { blockedCard, cafeLinkCard, cancelledCard, chatInfoCard, chatOrderCard, expiredCard, lineText, linesOf, orderedCard, slotLabel } from './cards';
 import { type ChatPickup, menuWords, readChatOrder, tooMuch } from './chat';
 import { CAFE_MENU_FIXTURES } from './fixtures';
 import * as repo from './repo';
+import { pickUsual } from './usual';
 
 // F4 사내 카페 주문 1묶음(11/6, ADR-29): 직원이 주문하면 카페 판으로 가고, 바리스타가 만들어 건네요.
 // 2묶음(11/6): 제안·확인 시트·실행 모두 미납 막힘(기한 지난 미납 청구서)과 한 달 한도를 다시 봐요(billing.ts gate).
@@ -276,6 +278,16 @@ export class CafeDesk {
     return { lines, had: items.length > 0, dropped };
   }
 
+  /** "늘 먹던 것"(12/8): 본인 주문(지우기 전)과 셈 표에서 최근 3달 동안 가장 많이 시킨 메뉴. 금액·시각은 내보내지 않아요. */
+  private async usual(user: DeskUser, menu: repo.MenuRow[]) {
+    const from = usualFromMonth(this.ctx.now());
+    const [live, counts] = await Promise.all([
+      repo.usualLiveOrders(this.ctx.db, user.pseudonymId, `${from}-01`),
+      repo.usualCounts(this.ctx.db, user.pseudonymId, from),
+    ]);
+    return pickUsual(live, counts, menu);
+  }
+
   async orderCards(user: DeskUser, text: string): Promise<Card[]> {
     const s = this.ctx.ops.get();
     if (s.modules.cafeteria === 'link') return [cafeLinkCard(s.links.cafeteria)];
@@ -289,16 +301,27 @@ export class CafeDesk {
       text,
       menu.map((m) => ({ id: m.id, name: m.name, options: m.options, aliases: m.aliases })),
     );
-    // "늘 먹던 걸로"(11/26): 메뉴 없이 다시 주문 말이면 서버가 내 마지막 주문으로 줄을 채워요. 이력은 모델에 가지 않았어요.
+    // 다시 주문 말(11/26): 메뉴 없이 다시 주문하면 서버가 줄을 채워요. 이력은 모델에 가지 않았어요.
+    // 12/8: "늘·항상·평소" 말은 최근 3달 동안 가장 많이 시킨 메뉴 한 잔, "지난번·저번·아까"는 마지막 주문이에요.
+    //   3달 동안 3잔이 안 되면 마지막 주문으로 채워요. 어느 말인지는 서버 안 낱말 규칙으로만 갈라요.
     const reorderNotes: string[] = [];
     if (read.reorder && !read.lines.length) {
-      const last = await this.repeatable(user, menu);
-      if (!last.lines.length)
-        return [
-          chatInfoCard('reorder', last.had ? '지난번 메뉴가 지금은 없거나 품절이에요. 카페에서 골라 주세요' : '지난 주문이 없어요. 카페에서 골라 주세요'),
-        ];
-      read.lines = last.lines;
-      reorderNotes.push(last.dropped ? '지난번 주문으로 채웠어요. 지금 없거나 품절인 메뉴·옵션은 뺐어요' : '지난번 주문과 같은 메뉴로 채웠어요');
+      const usual = isCafeUsual(text) ? await this.usual(user, menu) : null;
+      if (usual?.kind === 'gone') return [chatInfoCard('reorder', '늘 드시던 메뉴가 지금은 없거나 품절이에요. 카페에서 골라 주세요')];
+      if (usual?.kind === 'line') {
+        read.lines = [usual.line];
+        reorderNotes.push(
+          usual.dropped ? '최근 3달 동안 가장 많이 시킨 메뉴로 채웠어요. 지금 없는 옵션은 뺐어요' : '최근 3달 동안 가장 많이 시킨 메뉴로 채웠어요',
+        );
+      } else {
+        const last = await this.repeatable(user, menu);
+        if (!last.lines.length)
+          return [
+            chatInfoCard('reorder', last.had ? '지난번 메뉴가 지금은 없거나 품절이에요. 카페에서 골라 주세요' : '지난 주문이 없어요. 카페에서 골라 주세요'),
+          ];
+        read.lines = last.lines;
+        reorderNotes.push(last.dropped ? '지난번 주문으로 채웠어요. 지금 없거나 품절인 메뉴·옵션은 뺐어요' : '지난번 주문과 같은 메뉴로 채웠어요');
+      }
     }
     // 못 찾은 메뉴(11/17): 말없이 빼지 않고 수와 메뉴 표의 가까운 이름만 알려요. 사람이 쓴 낱말은 되적지 않아요(R13).
     const missedNote = read.missed > 0 ? missedText(read.missed, read.near) : null;

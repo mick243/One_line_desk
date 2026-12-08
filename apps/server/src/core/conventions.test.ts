@@ -105,6 +105,7 @@ describe('규칙 시험', () => {
       cafe_menu: 'keep:운영자가 고치는 메뉴판',
       cafe_month_limits: 'delete',
       cafe_orders: 'delete',
+      cafe_usual_counts: 'delete', // 3달·퇴사하면 바로(ADR-21 12/8 예외)
       mcp_clients: 'delete',
       mcp_daily_counts: 'delete', // 13개월(ADR-21 개정)
       mcp_grants: 'delete',

@@ -685,3 +685,83 @@ describe('[ADR-12] 회사 계좌 안내(운영 설정)', () => {
     expect((await view(staff)).billing).toMatchObject({ limitWon: 300_000, dueDays: 10 });
   });
 });
+
+describe('[12/8 ADR-29 보강] "늘 먹던 걸로" 셈(cafe_usual_counts)', () => {
+  const usualOf = async (t: TestApp, subject: string) =>
+    (
+      await t.db.query<{ month: string; menu_id: string; options: string[]; cups: number }>(
+        'select month, menu_id, options, cups from cafe_usual_counts where pseudonym_id = $1 order by menu_id',
+        [pid(t, subject)],
+      )
+    ).rows;
+
+  /** 10월 청구서를 하늘만 입금 확인하고 7일 뒤 보관 회차를 돌려요. */
+  async function paidAndPurged() {
+    const s = await octoberBills();
+    const { t } = s;
+    const p = await jumpTo(t, '2026-11-03T10:00:00+09:00');
+    const staffBill = (await settle(p.facilities)).bills.find((b) => b.name === '가상 직원 하늘')!;
+    await p.facilities.call('POST', `/api/cafe/bills/${staffBill.id}/paid`);
+    await jumpTo(t, '2026-11-10T10:01:00+09:00');
+    expect(await t.runRetention()).toEqual([]);
+    return s;
+  }
+
+  it('[ADR-21 예외] 주문을 지울 때 취소한 주문은 빼고 메뉴·옵션 잔 수만 옮겨요. 미납이라 남은 주문은 아직 옮기지 않아요', async () => {
+    const { t } = await paidAndPurged();
+    expect(await usualOf(t, MOCK.staff)).toEqual([
+      { month: '2026-10', menu_id: 'latte', options: [], cups: 2 },
+      { month: '2026-10', menu_id: 'vanilla-latte', options: ['샷 추가'], cups: 1 },
+    ]);
+    expect(await usualOf(t, MOCK.dev)).toEqual([]);
+    // 칸은 가명 ID·달·메뉴·옵션·잔 수뿐이에요(시각·금액·주문 번호·IdP 주체 없음).
+    const cols = (
+      await t.db.query<{ column_name: string }>(
+        "select column_name from information_schema.columns where table_name = 'cafe_usual_counts' order by column_name",
+      )
+    ).rows.map((r) => r.column_name);
+    expect(cols).toEqual(['cups', 'menu_id', 'month', 'options', 'pseudonym_id']);
+  });
+
+  it('[ADR-21 예외] 청구에서 뺀 주문은 세지 않아요', async () => {
+    const { t, staff, facilities } = await setup();
+    await order(staff, LATTE2);
+    const americano = idOf(await order(staff, AMERICANO2));
+    // 못 받았어요 → 청구에서 빼기 (아메리카노 둘). 나온 주문만 신고할 수 있어서 상태를 바로 넘겨요.
+    await t.db.query("update cafe_orders set status = 'ready' where id = $1", [americano]);
+    expect((await staff.call('POST', `/api/cafe/orders/${americano}/missed`)).status).toBe(200);
+    const missed = (await settle(facilities)).missed.find((m) => m.status === 'reported')!;
+    expect((await facilities.call('POST', `/api/cafe/missed/${missed.id}/remove`)).status).toBe(200);
+    // 뺀 주문은 7일 뒤 따로 지워지기 전에 입금 확인으로 같이 지워질 수도 있어요. 그때도 세지 않아요.
+    let p = await jumpTo(t, '2026-11-01T00:30:00+09:00');
+    await t.runRetention();
+    const bill = (await settle(p.facilities, '2026-10')).bills.find((b) => b.name === '가상 직원 하늘')!;
+    await p.facilities.call('POST', `/api/cafe/bills/${bill.id}/paid`);
+    p = await jumpTo(t, '2026-11-08T01:00:00+09:00');
+    await t.runRetention();
+    expect(await usualOf(t, MOCK.staff)).toEqual([{ month: '2026-10', menu_id: 'latte', options: [], cups: 2 }]);
+  });
+
+  it('[ADR-21 예외] 이번 달과 지난 2달만 두고, 그 앞 달은 보관 회차가 지워요', async () => {
+    const { t } = await paidAndPurged();
+    await jumpTo(t, '2026-12-31T23:30:00+09:00');
+    await t.runRetention();
+    expect((await usualOf(t, MOCK.staff)).length).toBe(2);
+    await jumpTo(t, '2027-01-01T00:30:00+09:00');
+    await t.runRetention();
+    expect(await usualOf(t, MOCK.staff)).toEqual([]);
+  });
+
+  it('[ADR-13·21] 재직 재확인에서 퇴사로 끊기면 그 사람 셈을 바로 지워요. 모든 기기 로그아웃으로는 지우지 않아요', async () => {
+    const { t } = await paidAndPurged();
+    const staff = await t.loginAs(MOCK.staff);
+    expect((await staff.call('POST', '/api/auth/logout-all')).status).toBe(200);
+    expect((await usualOf(t, MOCK.staff)).length).toBe(2);
+
+    const again = await t.loginAs(MOCK.staff);
+    t.adapters.employees.setActive(MOCK.staff, false);
+    t.advance(5 * 60 * 1000);
+    expect((await again.call('GET', '/api/me')).status).toBe(401);
+    expect(await usualOf(t, MOCK.staff)).toEqual([]);
+  });
+});
