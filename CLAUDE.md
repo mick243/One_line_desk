@@ -28,6 +28,7 @@
 
 - `npm run dev`: 서버(3190) + 웹(5190), 앱 안 모의 직원으로 로그인
 - `npm run idp:up` → `npm run dev:idp`: 임시 IdP(Keycloak, http://localhost:8180)로 로그인·직원 명단(가상 직원 17명, 비밀번호 `desk-demo`, `idp/realm-one-line-desk.json`)
+- 고객 자료 넣기(12/14): `npm run chart:check -- <분장표.xlsx|csv>`(우리 칸으로 읽기 + 품질 리포트, DB·AI 없음). 엑셀은 `packages/shared/src/xlsx.ts`(의존성 없음, 첫 시트만)가 읽고 브라우저 분장표 올리기도 같이 써요
 - `npm test`, `npm run typecheck`
 - `npm run db:test:up` → `npm run test:pg`: 같은 서버 시험을 실제 PostgreSQL(시험 전용 DB, Docker 5434)에서 돌려요. 기본 `npm test`는 PGlite예요
 - `npm run check`: 서식 검사 + 타입 검사 + 시험

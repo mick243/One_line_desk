@@ -279,3 +279,11 @@
 .chart-header-notes {
   margin: 0 0 var(--space-xs);
 }
+
+/* 분장표 품질 리포트(12/14): 고쳐 주세요는 막힘 색, 알아 두세요는 흐린 글 */
+.chart-quality {
+  margin: 0 0 var(--space-sm);
+}
+.chart-quality .quality-warn {
+  color: var(--color-error);
+}

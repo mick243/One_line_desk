@@ -14,7 +14,7 @@ import {
 import type { AuditLog } from '../src/core/audit';
 import type { Db, Queryable } from '../src/core/db';
 import type { NoticeCopy } from '../src/core/services';
-import { parseCsv, readHeader } from '../src/modules/navi/chart-csv';
+import { parseCsv, pickHeaderRow, readHeader, skippedTitleNote } from '../src/modules/navi/chart-csv';
 import { existingNoticeIds } from '../src/modules/notices/repo';
 import { catalog, upsertCatalogItem } from '../src/modules/pantry/repo';
 import { type RoomImportRow, roomsForImport, upsertRoom } from '../src/modules/rooms/repo';
@@ -221,17 +221,19 @@ function readCsv<C extends string>(
   const first = `첫 줄(머리 줄)은 ${columns.join(',')}예요`;
   if (table.length === 0) throw new OpsDataError(`빈 파일이에요. ${first}`);
   const labels = Object.fromEntries(columns.map((c) => [c, c as string])) as Record<C, string>;
-  const read = readHeader(table[0]!, labels, aliases, columns);
+  // 회사 엑셀의 맨 위 제목 줄은 건너뛰어요(12/14). 줄 번호는 파일 그대로 세요.
+  const skip = pickHeaderRow(table, labels, aliases);
+  const read = readHeader(table[skip]!, labels, aliases, columns);
   if (read.missing.length) throw new OpsDataError(`머리 줄에 ${read.missing.join('·')} 칸이 없어요. ${first}`);
   if (read.duplicate) throw new OpsDataError(`머리 줄에 ${read.duplicate} 칸으로 읽히는 칸이 두 번 있어요`);
-  if (table.length - 1 > MAX_ROWS[kind]) throw new OpsDataError(`한 파일에 ${MAX_ROWS[kind]}줄까지 넣어요. 나눠서 넣어 주세요`);
+  if (table.length - 1 - skip > MAX_ROWS[kind]) throw new OpsDataError(`한 파일에 ${MAX_ROWS[kind]}줄까지 넣어요. 나눠서 넣어 주세요`);
   const index = new Map<string, number>(columns.map((c) => [c, read.columns.indexOf(c)]));
   return {
-    width: table[0]!.length,
+    width: table[skip]!.length,
     ignoredColumns: read.ignored,
-    headerNotes: read.notes,
-    rows: table.slice(1).map((cells, i) => ({
-      row: i + 2,
+    headerNotes: [...(skip ? [skippedTitleNote(skip)] : []), ...read.notes],
+    rows: table.slice(skip + 1).map((cells, i) => ({
+      row: i + skip + 2,
       width: cells.length,
       get: (column: string) => (cells[index.get(column) ?? -1] ?? '').normalize('NFC').trim(),
     })),

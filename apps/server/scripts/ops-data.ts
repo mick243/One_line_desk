@@ -1,5 +1,6 @@
 import '../src/config';
 import { readFileSync, statSync } from 'node:fs';
+import { looksLikeXlsx, spreadsheetText, XlsxError } from '@one-line-desk/shared';
 import { buildApp } from '../src/app';
 import { loadConfig } from '../src/config';
 import { AuditLog } from '../src/core/audit';
@@ -15,8 +16,8 @@ import * as lib from './ops-data-lib';
 
 const HELP = `한 줄 데스크 운영 자료 넣기(파일럿 전에 회사 자료를 넣어요)
 
-  npm run ops:data -- rooms <파일.csv> [--apply]      회의실. 머리 줄: ${lib.ROOM_COLUMNS.join(',')}
-  npm run ops:data -- catalog <파일.csv> [--apply]    탕비실 구매 카탈로그. 머리 줄: ${lib.CATALOG_COLUMNS.join(',')}
+  npm run ops:data -- rooms <파일.csv|xlsx> [--apply]      회의실. 머리 줄: ${lib.ROOM_COLUMNS.join(',')}
+  npm run ops:data -- catalog <파일.csv|xlsx> [--apply]    탕비실 구매 카탈로그. 머리 줄: ${lib.CATALOG_COLUMNS.join(',')}
   npm run ops:data -- notices <파일.json> [--apply]   공지 사본. [{ "id", "board", "title", "postedOn", "url", "body" }, …]
 
 - --apply 없이 돌리면 미리 보기만 해요. 새로 넣을 것·바뀔 것·그대로인 것·거절한 줄(줄 번호와 까닭)을 보여 주고 아무것도 쓰지 않아요.
@@ -32,7 +33,8 @@ const HELP = `한 줄 데스크 운영 자료 넣기(파일럿 전에 회사 자
 - 머리 줄은 회사 파일에서 흔한 이름도 받아요(회의실명·층·인원·장비·설비, 품목명·단가·입수·별칭 등). 바꿔 읽은 칸은 미리 보기 맨 위에
   "'회의실명' 칸을 'name' 칸으로 읽었어요"처럼 알려요. 맞는지 보고 --apply를 붙여요. 담당자·성명 같은 사람 이름 칸은 읽지 않아요.
 - 줄 번호는 머리 줄을 1번째로 세요(빈 줄은 세지 않아요). 공지는 배열 안 몇 번째인지예요. 거절 까닭에는 칸 값을 싣지 않아요.
-- 파일은 UTF-8, ${lib.OPS_FILE_MAX_BYTES / 1_000_000}MB까지예요. 엑셀에서 저장할 때는 "CSV UTF-8"로 저장해요.
+- 파일은 UTF-8 CSV 또는 엑셀(.xlsx, 첫 시트만), ${lib.OPS_FILE_MAX_BYTES / 1_000_000}MB까지예요. 맨 위 제목 줄은 건너뛰고 칸 이름 줄부터 읽어요.
+  엑셀 수식은 저장된 값만 읽고, 날짜 칸은 2026-11-11처럼 바꿔요. 옛 .xls는 못 읽어요("Excel 통합 문서"로 다시 저장해요).
 - 개발용 PGlite를 쓸 때는 개발 서버(npm run dev)를 끄고 돌려요. PGlite는 한 프로세스만 열 수 있어요.`;
 
 const args = process.argv.slice(2);
@@ -56,20 +58,31 @@ if (extra.length) fail('파일은 한 번에 하나만 넣어요');
 const dataKind = kind as lib.OpsDataKind;
 const apply = flags.includes('--apply');
 
-/** 파일을 읽어요. 경로는 사용자 폴더 이름이 들어 있을 수 있어서 되풀이하지 않아요. */
-function readInput(path: string): string {
+/**
+ * 파일을 읽어요. 경로는 사용자 폴더 이름이 들어 있을 수 있어서 되풀이하지 않아요.
+ * 회의실·카탈로그는 엑셀(.xlsx) 첫 시트도 받아요(12/14). 공지는 JSON만이에요.
+ */
+async function readInput(path: string): Promise<string> {
+  let bytes: Uint8Array;
   try {
     if (statSync(path).size > lib.OPS_FILE_MAX_BYTES) return fail(`파일이 너무 커요(${lib.OPS_FILE_MAX_BYTES / 1_000_000}MB까지). 나눠서 넣어 주세요`);
-    return readFileSync(path, 'utf8');
+    bytes = new Uint8Array(readFileSync(path));
   } catch {
     return fail('파일을 읽지 못했어요. 경로를 확인해 주세요');
+  }
+  if (!looksLikeXlsx(bytes)) return new TextDecoder('utf-8').decode(bytes);
+  if (dataKind === 'notices') return fail('공지는 JSON 파일로 넣어요');
+  try {
+    return await spreadsheetText(bytes);
+  } catch (e) {
+    return fail(e instanceof XlsxError ? e.message : '엑셀 파일을 읽지 못했어요');
   }
 }
 
 // 파일 검사는 DB를 열기 전에 해요. 양식이 틀리면 DB에 붙지 않고 멈춰요.
 let parsed: lib.ParsedFile<lib.OpsDataKind>;
 try {
-  parsed = lib.parseFile(dataKind, readInput(file!), ALLOWED_BOARDS);
+  parsed = lib.parseFile(dataKind, await readInput(file!), ALLOWED_BOARDS);
 } catch (e) {
   parsed = fail(e instanceof lib.OpsDataError ? e.message : '파일을 읽지 못했어요');
 }
