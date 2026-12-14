@@ -32,6 +32,7 @@
     "ops:data": "node --import tsx apps/server/scripts/ops-data.ts",
     "chart:check": "node --import tsx apps/server/scripts/chart-check.ts",
     "eval:ai": "node --import tsx apps/server/scripts/eval-ai.ts",
+    "eval:customer": "node --import tsx apps/server/scripts/eval-customer.ts",
     "holidays:check": "node --import tsx apps/server/scripts/check-holidays.ts"
   },
   "devDependencies": {
