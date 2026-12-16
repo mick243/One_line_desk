@@ -34,6 +34,7 @@ import { accessFrom } from '../../core/access-record';
 import type { AppContext } from '../../context';
 import { DeskError } from '../../core/errors';
 import { parseChartFile } from './chart-csv';
+import { chartQuality } from './chart-quality';
 import type { InquiryService } from './inquiries';
 import type { ItHelpService } from './it-help';
 import { findLeaveRequestRow, leaveCheckForLink, leaveLinkAction, myLeaveCalendar } from './leave';
@@ -210,8 +211,10 @@ export function registerNaviRoutes(app: FastifyInstance, ctx: AppContext, navi: 
       assertNotOff();
       const res = await navi.previewChart(req.deskUser!, req.body.csv);
       // 머리 줄을 다른 이름으로 읽었으면 그 안내를 같이 줘요(후보 17). 사람이 보고 확인 시트에서 [반영하기]를 눌러요.
-      const { headerNotes } = parseChartFile(req.body.csv);
-      return headerNotes.length ? { ...res, headerNotes } : res;
+      const { headerNotes, rows } = parseChartFile(req.body.csv);
+      // 품질 리포트(12/14): 파일 전체 행을 보고 고칠 곳을 알려요(낱말 규칙·검색만, AI 없음).
+      const quality = chartQuality(rows, ctx.now());
+      return { ...res, ...(headerNotes.length ? { headerNotes } : {}), ...(quality.length ? { quality } : {}) };
     },
   );
 

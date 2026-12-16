@@ -41,6 +41,13 @@ const SNAPSHOT_MS = 5 * 60_000;
 const FORCE_MIN_MS = 30_000;
 const PAGE = 200;
 
+/** Keycloak 관리 API 주소. issuer(https://…/realms/<영역>)에서 만들어요. 설치 전 점검(tenant doctor)도 같은 주소를 써요. */
+export function keycloakAdminBase(issuer: string): string {
+  const url = new URL(issuer);
+  const realm = url.pathname.split('/').filter(Boolean)[1];
+  return `${url.origin}/admin/realms/${realm}`;
+}
+
 /** 그룹 경로 → 부서·층·역할. 모르는 그룹은 버려요. */
 export function profileFromGroups(paths: string[]): Pick<EmployeeProfile, 'department' | 'floor' | 'groups'> {
   const pick = (prefix: string) => paths.find((p) => p.startsWith(prefix))?.slice(prefix.length) ?? '';
@@ -165,9 +172,7 @@ export class KeycloakAdapter implements IdpAdapter, DirectoryAdapter, OidcLogin 
   // ---- 직원 명단(관리 API) ----
 
   private adminBase(): string {
-    const url = new URL(this.cfg.issuer);
-    const realm = url.pathname.split('/').filter(Boolean)[1];
-    return `${url.origin}/admin/realms/${realm}`;
+    return keycloakAdminBase(this.cfg.issuer);
   }
 
   private async adminToken(): Promise<string> {
@@ -279,6 +284,7 @@ export class KeycloakAdapter implements IdpAdapter, DirectoryAdapter, OidcLogin 
   }
 }
 
-function basic(id: string, secret: string): string {
+/** 클라이언트 비밀 값 Basic 인증 머리. 설치 전 점검(tenant doctor)도 같이 써요. */
+export function basic(id: string, secret: string): string {
   return `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString('base64')}`;
 }

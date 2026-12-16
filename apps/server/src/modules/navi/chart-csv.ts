@@ -205,6 +205,36 @@ export function readHeader<C extends string>(
   return { columns, notes, ignored, missing: required.filter((c) => !columns.includes(c)).map((c) => labels[c]), duplicate };
 }
 
+/** 머리 줄을 찾는 범위: 회사 엑셀은 맨 위에 제목·작성 부서 같은 줄이 몇 줄 있어요(12/14). */
+export const HEADER_SCAN_ROWS = 10;
+
+/**
+ * 맨 위 몇 줄 가운데 우리 칸으로 읽히는 칸이 가장 많은 줄을 머리 줄로 골라요(12/14, 고객 자료 넣기).
+ * 같은 수면 위쪽 줄이에요. 두 칸 넘게 읽히는 줄이 없으면 첫 줄이에요(지금까지와 같아요). 낱말 표만 써요(AI 없음).
+ */
+export function pickHeaderRow<C extends string>(
+  table: readonly (readonly string[])[],
+  labels: Record<C, string>,
+  aliases: Record<C, readonly string[]>,
+): number {
+  let best = 0;
+  let bestCount = 1;
+  for (let i = 0; i < Math.min(HEADER_SCAN_ROWS, table.length - 1); i++) {
+    const count = readHeader(table[i]!, labels, aliases, []).columns.filter((c) => c !== undefined).length;
+    if (count > bestCount) {
+      best = i;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+/** 건너뛴 제목 줄 안내. 칸 값은 싣지 않아요. */
+export const skippedTitleNote = (skipped: number) => `맨 위 제목 줄 ${skipped}개는 건너뛰고 그 아래 칸 이름 줄부터 읽었어요`;
+
+/** "다른 말" 칸 나누기: 우리 양식은 |, 회사 엑셀은 쉼표·쌍반점·줄바꿈으로 나눈 경우가 많아요(12/14). */
+export const ALIAS_SPLIT = /[|,;\n]/;
+
 /** 미리보기 안내: 바꿔 읽은 칸 + 버린 칸 수(이름 없이). 분장표·IT FAQ가 같이 써요. 운영자 자료는 버린 칸 줄을 따로 찍어요. */
 export function headerNotesOf(read: Pick<HeaderRead<string>, 'notes' | 'ignored'>): string[] {
   return [...read.notes, ...(read.ignored ? [`정해진 칸 말고 다른 칸 ${read.ignored}개는 읽지 않고 버렸어요`] : [])];
@@ -242,8 +272,12 @@ export function parseChart(text: string): ChartRow[] {
  * 칸이 없는 옛 양식이면 반영할 때 지금 값을 그대로 둬요(11/1 QA M7).
  */
 export function parseChartFile(text: string): { rows: ChartRow[]; hasOnboarding: boolean; headerNotes: string[] } {
-  const table = parseCsv(text);
-  if (!table || table.length < 2) throw chartFormatError();
+  const all = parseCsv(text);
+  if (!all || all.length < 2) throw chartFormatError();
+  // 맨 위 제목 줄을 건너뛰어요(12/14). 줄 번호는 파일 그대로 세요.
+  const skip = pickHeaderRow(all, CHART_COLUMNS, CHART_HEADER_ALIASES);
+  const table = all.slice(skip);
+  if (table.length < 2) throw chartFormatError();
   const read = readHeader(table[0]!, CHART_COLUMNS, CHART_HEADER_ALIASES, REQUIRED);
   const header = read.columns;
   // 꼭 있어야 하는 칸이 없으면 어느 칸인지와 양식 받기를 알려요(후보 17). 행 ID·주인 부서는 회사 엑셀에 보통 없어요.
@@ -256,7 +290,7 @@ export function parseChartFile(text: string): { rows: ChartRow[]; hasOnboarding:
   const seen = new Set<string>();
   const rows: ChartRow[] = [];
   for (const [i, cells] of table.slice(1).entries()) {
-    const line = `${i + 2}번째 줄`;
+    const line = `${i + skip + 2}번째 줄`;
     const get = (col: ChartColumn) => {
       const at = index(col);
       // 내보낼 때 수식 막기로 붙인 '를 다시 떼요(toCsv).
@@ -273,7 +307,7 @@ export function parseChartFile(text: string): { rows: ChartRow[]; hasOnboarding:
       aliases: [
         ...new Set(
           get('aliases')
-            .split(CHART_ALIAS_SEPARATOR)
+            .split(ALIAS_SPLIT)
             .map((a) => a.trim())
             .filter(Boolean),
         ),
@@ -289,7 +323,7 @@ export function parseChartFile(text: string): { rows: ChartRow[]; hasOnboarding:
     seen.add(row.id);
     rows.push(row);
   }
-  return { rows, hasOnboarding: header.includes('onboardingWeek'), headerNotes: headerNotesOf(read) };
+  return { rows, hasOnboarding: header.includes('onboardingWeek'), headerNotes: [...(skip ? [skippedTitleNote(skip)] : []), ...headerNotesOf(read)] };
 }
 
 /** "온보딩 주차" 칸: 비우면 null, 1·2(또는 "1주차"·"2주차", 전각 숫자)만 받아요. */

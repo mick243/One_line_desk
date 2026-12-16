@@ -4,6 +4,7 @@ import {
   type InquiryStatsResponse,
   type ChartListResponse,
   type ChartPreviewResponse,
+  type ChartQualityItem,
   type ItFaqApplyResponse,
   type ItFaqListResponse,
   type ItFaqPreviewResponse,
@@ -11,6 +12,10 @@ import {
   RECORD_KEEP_DAYS,
   REROUTE_REASON_LABEL,
   REROUTE_REASONS,
+  looksLikeXlsx,
+  spreadsheetText,
+  XLSX_MAX_BYTES,
+  XlsxError,
 } from '@one-line-desk/shared';
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ApiFailure, apiRequest } from '../../api';
@@ -128,6 +133,8 @@ interface Preview {
   untouched: number;
   /** 머리 줄을 다른 이름으로 읽은 안내(후보 17). 사람이 보고 [반영하기]를 눌러요. */
   headerNotes?: string[];
+  /** 분장표 품질 리포트(12/14). 행 ID로만 가리켜요. */
+  quality?: ChartQualityItem[];
 }
 
 interface UploadConfig {
@@ -155,8 +162,8 @@ function chartUpload(department: string): UploadConfig {
     title: '분장표 파일 다시 올리기',
     hint: (
       <>
-        지금 분장표를 받아 우리 부서 행의 창구·지금 할 일·처리 기간·다른 말·온보딩 주차를 고친 뒤 올려 주세요. 온보딩 주차는 새로 온 분이 첫 2주에 챙길 일이면
-        1이나 2를 적고, 아니면 비워 두세요.
+        회사 엑셀(.xlsx)을 그대로 골라도 돼요. 맨 위 제목 줄은 건너뛰고, 칸 이름이 달라도 맞는 칸으로 읽어요. 지금 분장표를 받아 우리 부서 행의 창구·지금 할
+        일·처리 기간·다른 말·온보딩 주차를 고친 뒤 올려 주세요. 온보딩 주차는 새로 온 분이 첫 2주에 챙길 일이면 1이나 2를 적고, 아니면 비워 두세요.
       </>
     ),
     exportPath: '/api/navi/chart/export',
@@ -233,12 +240,27 @@ function UploadPanel({ config, onApplied }: { config: UploadConfig; onApplied: (
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > MAX_FILE_BYTES) {
+    // 엑셀(.xlsx)은 브라우저에서 CSV 글로 바꿔요(12/14). 파일은 서버로 가지 않고, 바꾼 글만 미리 보기로 가요.
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let text: string;
+    try {
+      if (looksLikeXlsx(bytes)) {
+        if (bytes.length > XLSX_MAX_BYTES) throw new XlsxError(config.formatMessage);
+        text = await spreadsheetText(bytes);
+      } else {
+        text = new TextDecoder('utf-8').decode(bytes);
+      }
+    } catch (err) {
+      reset('');
+      setError(err instanceof XlsxError ? err.message : config.formatMessage);
+      return;
+    }
+    if (text.length > MAX_FILE_BYTES) {
       reset('');
       setError(config.formatMessage);
       return;
     }
-    reset(await file.text());
+    reset(text);
   }
 
   async function download() {
@@ -283,7 +305,11 @@ function UploadPanel({ config, onApplied }: { config: UploadConfig; onApplied: (
           </button>
           <label className='secondary small chart-file'>
             파일 고르기
-            <input type='file' accept='.csv,text/csv' onChange={(e) => void pickFile(e)} />
+            <input
+              type='file'
+              accept='.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+              onChange={(e) => void pickFile(e)}
+            />
           </label>
         </div>
         <label className='chart-paste'>
@@ -309,6 +335,19 @@ function UploadPanel({ config, onApplied }: { config: UploadConfig; onApplied: (
                   <li key={n}>{n}</li>
                 ))}
               </ul>
+            )}
+            {preview.quality && preview.quality.length > 0 && (
+              <div className='chart-quality'>
+                <strong>반영하기 전에 볼 곳</strong>
+                <ul className='plain' aria-label='분장표 품질 리포트'>
+                  {preview.quality.map((q) => (
+                    <li key={`${q.kind}:${q.rowIds.join(',')}`} className={q.level === 'warn' ? 'quality-warn' : 'quality-info hint'}>
+                      {q.level === 'warn' ? '고쳐 주세요 · ' : '알아 두세요 · '}
+                      {q.text}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {preview.changes.length === 0 ? (
               <p className='empty'>{config.noChange}</p>

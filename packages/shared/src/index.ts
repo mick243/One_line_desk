@@ -24,3 +24,4 @@ export * from './api/demo-groupware';
 export * from './api/demo-groupware-board';
 export * from './rooms-chat';
 export * from './retention';
+export * from './xlsx';

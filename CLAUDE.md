@@ -28,10 +28,11 @@
 
 - `npm run dev`: 서버(3190) + 웹(5190), 앱 안 모의 직원으로 로그인
 - `npm run idp:up` → `npm run dev:idp`: 임시 IdP(Keycloak, http://localhost:8180)로 로그인·직원 명단(가상 직원 17명, 비밀번호 `desk-demo`, `idp/realm-one-line-desk.json`)
+- 고객 자료 넣기(12/14): `npm run chart:check -- <분장표.xlsx|csv>`(우리 칸으로 읽기 + 품질 리포트, DB·AI 없음), `npm run eval:customer -- --chart <분장표> --questions <질문>`(그 회사 말투로 담당 찾기 정답률. 회사 쪽 컴퓨터에서만 돌리고 수와 행 ID만 찍어요, 질문 글 0). 엑셀은 `packages/shared/src/xlsx.ts`(의존성 없음, 첫 시트만)가 읽고 브라우저 분장표 올리기도 같이 써요
 - `npm test`, `npm run typecheck`
 - `npm run db:test:up` → `npm run test:pg`: 같은 서버 시험을 실제 PostgreSQL(시험 전용 DB, Docker 5434)에서 돌려요. 기본 `npm test`는 PGlite예요
 - `npm run check`: 서식 검사 + 타입 검사 + 시험
 - DB: `DATABASE_URL`이 없으면 내장 PGlite(`.data/pglite`)를 쓰고 서버가 뜰 때 마이그레이션을 적용해요. 실제 PostgreSQL은 `npm run db:up`(Docker, 5433) → `DATABASE_URL` 설정 → `npm run db:migrate`
 - 운영 이미지: `docker build --build-arg DESK_BUILD=<커밋> -t one-line-desk .`(Dockerfile). 판(`DESK_BUILD`)은 응답 머리 `x-desk-build`로 나가고 웹 판과 다르면 새 버전 띠가 떠요. 상태 확인은 `/health/live`(DB 안 봄)·`/health/ready`예요. 운영은 같은 서버가 웹 화면 파일(`apps/web/dist`)도 줘요(`core/web-files.ts`, 보안 머리는 `packages/shared/src/web-headers.ts` 하나). 운영은 `.env`를 읽지 않아요. 띄운 뒤 `node scripts/smoke.mjs <주소>`
-- 회사별 분리(ADR-23): 회사마다 앱 한 벌을 따로 띄워요. `npm run tenant -- new|check|db-init|deploy --dir <저장소 밖 비공개 폴더>`(`apps/server/scripts/tenant.ts`). 회사는 무작위 ID(`t-xxxxxx`)로만 부르고, 회사 이름·목록·설정은 이 저장소에 넣지 않아요. 회사 고르기·회사 목록 화면을 만들지 않아요
+- 회사별 분리(ADR-23): 회사마다 앱 한 벌을 따로 띄워요. `npm run tenant -- new|check|doctor|db-init|deploy --dir <저장소 밖 비공개 폴더>`(`apps/server/scripts/tenant.ts`). `doctor`(12/14)는 설치 전 점검이에요: 회사 DB·IdP·Slack에 닿아 읽기만 하고, 값 없이 통과·주의·실패와 고칠 곳만 찍어요(`scripts/doctor-lib.ts`). 회사는 무작위 ID(`t-xxxxxx`)로만 부르고, 회사 이름·목록·설정은 이 저장소에 넣지 않아요. 회사 고르기·회사 목록 화면을 만들지 않아요
 - 운영(`NODE_ENV=production`)은 설정 검사(`apps/server/src/config.ts`)를 지나야 뜨고, 시작할 때 마이그레이션을 적용하지 않아요(`npm run db:migrate` 먼저, 소유자 계정 `DESK_MIGRATE_DATABASE_URL`이 있으면 그걸로 — 앱 계정 권한은 `db/roles/app-grants.sql`). 앞 판으로 되돌려 DB에 더 새 마이그레이션 기록이 있으면 경고(`db-newer-migrations`)만 남기고 떠요(장애런북 3절). 시연 배포는 `DESK_MOCK_LOGIN=true`예요. 시연 PGlite는 배포마다 비워져서, 처음부터 켤 운영 스위치는 `DESK_DEMO_SWITCHES`(회의실 쓰기·채팅 자동 실행·같은 팀 일정·사내 카페 모듈·새 공지 알림 자동 보내기만, `fly.toml`)로 정해요. 새 공지 알림 자동 보내기(`noticeAutoSend`)는 시연만 켜고 운영 기본은 끔이에요. 운영에서 켜기 전에 운영자 화면 [운영자 · AI 정답률]의 "공지 알림 대상" 칸(놓친 사람)을 [AI로 다시 재기]로 재서 봐요(ADR-09, `npm run eval:ai`로도 재요). 운영 설정(스위치·값·링크)은 `ops_settings` 표에 남아요

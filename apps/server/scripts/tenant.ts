@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from '../src/core/db';
+import { createPgDb } from '../src/core/db/pg';
+import { doctorMarkdown, formatDoctor, runDoctor, summarize } from './doctor-lib';
 import {
   appRoleOf,
   checkTenantEnv,
@@ -22,6 +24,7 @@ import {
 // 회사 한 벌 다루기(ADR-23). 회사 목록·설정은 저장소 밖 비공개 폴더(--dir)에만 둬요.
 //   npm run tenant -- new --dir <비공개 폴더> [--id t-xxxxxx] [--region nrt]   새 회사 한 벌 틀 만들기
 //   npm run tenant -- check --dir <비공개 폴더> [--id t-xxxxxx]                 설정 검사(값은 찍지 않아요)
+//   npm run tenant -- doctor --dir <비공개 폴더> [--id t-xxxxxx] [--no-report]  설치 전 점검: DB·IdP·Slack에 닿아 읽기만 하고 결과표를 찍어요
 //   npm run tenant -- db-init --dir <비공개 폴더> --id t-xxxxxx                   첫 배포 전 한 번: 마이그레이션(소유자) → 앱 계정 권한 → 권한 확인
 //   npm run tenant -- deploy --dir <비공개 폴더> [--id t-xxxxxx] [--no-db-check] 앱 계정 권한 확인 → 배포 + 연기 시험
 // db-init·권한 확인은 이 컴퓨터에서 회사 DB에 닿아야 해요(관리형 DB가 사설망이면 flyctl proxy 등으로 열어 둬요).
@@ -156,8 +159,32 @@ async function deploy() {
   }
 }
 
+/**
+ * 설치 전 점검(12/14): 회사 환경에 실제로 닿아 돌아가는지 확인해요. 읽기만 하고, 값은 찍지 않아요.
+ * 결과표는 그 회사 비공개 폴더의 doctor.md에도 남겨서 고객 IT 담당에게 그대로 건네요(--no-report면 남기지 않아요).
+ */
+async function doctor(): Promise<boolean> {
+  const ids = tenantIds();
+  if (!ids.length) fail('회사 폴더(t-xxxxxx)가 없어요');
+  let ok = true;
+  for (const id of ids) {
+    const items = await runDoctor(envOf(id), { http: fetch, openDb: async (url) => createPgDb(url), now: Date.now });
+    const when = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 16);
+    console.log(formatDoctor(id, items, when));
+    if (!rest.includes('--no-report')) {
+      const file = join(dir, id, 'doctor.md');
+      writeFileSync(file, doctorMarkdown(id, items, when), { mode: 0o600 });
+      console.log(`  결과표: ${file}`);
+    }
+    console.log('');
+    if (summarize(items).fail) ok = false;
+  }
+  return ok;
+}
+
 if (command === 'new') create();
 else if (command === 'check') process.exit(check() ? 0 : 1);
+else if (command === 'doctor') process.exit((await doctor()) ? 0 : 1);
 else if (command === 'db-init') await dbInit();
 else if (command === 'deploy') await deploy();
-else fail('명령은 new · check · db-init · deploy 중 하나예요');
+else fail('명령은 new · check · doctor · db-init · deploy 중 하나예요');

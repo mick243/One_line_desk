@@ -115,6 +115,16 @@ describe('운영자 자료 넣기 — 파일 검사(Q8)', () => {
     expect(parsed.items.map((r) => r.floor)).toEqual(['3층', '7층']);
   });
 
+  it('[12/14] 회사 엑셀처럼 맨 위에 제목 줄이 있으면 건너뛰고, 줄 번호는 파일 그대로 세요', () => {
+    const parsed = parseRooms(
+      ['2026 회의실 목록(가상 회사)', '', '회의실 ID,회의실명,층,수용 인원,장비,설비', 'r-3a,회의실 3A,3층,6,화면,', 'r-3b,회의실 3B,3층,999,,'].join('\n'),
+    );
+    expect(parsed.items.map((r) => r.id)).toEqual(['r-3a']);
+    expect(parsed.headerNotes?.[0]).toBe('맨 위 제목 줄 1개는 건너뛰고 그 아래 칸 이름 줄부터 읽었어요');
+    // 빈 줄은 세지 않아요: 제목 1 · 머리 2 · r-3a 3 · r-3b 4
+    expect(parsed.rejected.map((r) => r.row)).toEqual([4]);
+  });
+
   it('[Q8] 머리 줄에 정해진 칸이 없거나 CSV가 깨지면 파일째 멈춰요. 다른 칸은 읽지 않고 수만 세요', () => {
     expect(() => parseRooms('id,name,floor\nr-1,회의실 1,1층')).toThrow(OpsDataError);
     expect(() => parseRooms(`${ROOMS_HEADER}\nr-1,"회의실 1,1층,4,,`)).toThrow('CSV로 읽을 수 없어요');

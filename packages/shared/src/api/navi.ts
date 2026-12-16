@@ -108,6 +108,20 @@ export interface ChartPreviewResponse {
    * 칸 이름은 우리 낱말 표에 있는 말만 되풀이해요(파일 값·모르는 칸 이름은 싣지 않아요). 없으면 빠져요.
    */
   headerNotes?: string[];
+  /**
+   * 품질 리포트(12/14, 고객 자료 넣기): 같은 업무 이름·서로 헷갈리는 행·담당 팀이 다른 행의 같은 다른 말·연락처로 보이는 칸 등.
+   * 행 ID로만 가리키고, 사람 이름·연락처로 보이는 값은 싣지 않아요. 고칠 것이 없으면 빠져요.
+   */
+  quality?: ChartQualityItem[];
+}
+
+export type ChartQualityKind = 'same-task' | 'confusable' | 'alias-clash' | 'contact-like' | 'no-alias' | 'stale' | 'no-link';
+export interface ChartQualityItem {
+  kind: ChartQualityKind;
+  /** warn: 직원이 엉뚱한 답을 받아요. info: 더 좋게 할 수 있어요. */
+  level: 'warn' | 'info';
+  rowIds: string[];
+  text: string;
 }
 
 export interface ChartApplyResponse {
