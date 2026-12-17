@@ -232,27 +232,82 @@ function parseSoon(text: string, now: number): string | undefined {
   return minutes < 24 * 60 ? `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}` : undefined;
 }
 
+const CLOCK = /(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/;
+const HOUR_WORD = /(오전|오후|아침|새벽|낮|점심|저녁|밤)?\s*(\d{1,2})\s*시(?!간)\s*(반|([0-5]?\d)\s*분)?/;
+
 /**
  * 말로 한 시각을 'HH:MM'으로 바꿔요. "15:30", "오후 3시 반", "저녁 7시", "10시 20분".
- * 오전·오후 같은 말이 없고 1~6시면 업무 시간(오후)으로 봐요. 7시는 아침인지 저녁인지 몰라서 되물어요
- * (범위 "5시부터 7시까지" 안에서는 오후로 봐요, inRange). "2시간"은 시각이 아니에요.
+ * 오전·오후 같은 말이 없을 때(정규 근무는 오전 11시~오후 6시):
+ * - 11·12시는 그대로, 1~5시는 오후(13~17시)로 봐요.
+ * - 6~8시는 아침 06~08시인지 저녁 18~20시인지 몰라서 되물어요. 시간외 근무가 들어올 수 있는 때라서예요(bareOvertimeHour·guessBareStart).
+ *   범위 "5시부터 7시까지" 안에서는 오후로 봐요(inRange).
+ * "2시간"은 시각이 아니에요.
  */
 export function parseTime(text: string, inRange = false): string | undefined {
   text = koreanHours(text);
-  const clock = text.match(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/);
+  const clock = text.match(CLOCK);
   if (clock) return `${pad(Number(clock[1]))}:${clock[2]}`;
   if (/정오/.test(text)) return '12:00';
 
-  const time = text.match(/(오전|오후|아침|새벽|낮|점심|저녁|밤)?\s*(\d{1,2})\s*시(?!간)\s*(반|([0-5]?\d)\s*분)?/);
+  const time = text.match(HOUR_WORD);
   if (!time) return undefined;
   let hour = Number(time[2]);
   const part = time[1];
   if ((part === '오후' || part === '저녁' || part === '밤') && hour < 12) hour += 12;
   else if ((part === '낮' || part === '점심') && hour >= 1 && hour <= 6) hour += 12;
-  else if (!part && hour === 7 && !inRange) return undefined;
+  else if (!part && hour >= 6 && hour <= 8 && !inRange) return undefined;
   else if (!part && hour >= 1 && hour <= 7) hour += 12;
   const minute = time[3] === '반' ? 30 : Number(time[4] ?? 0);
   return hour <= 23 && minute <= 59 ? `${pad(hour)}:${pad(minute)}` : undefined;
+}
+
+/** 오전·오후를 말하지 않은 6~8시면 그 시각이에요("7시", "6시 반"). 시각을 24시간으로 적었거나("19:00") 말이 붙었으면("저녁 7시") 없어요. */
+export function bareOvertimeHour(text: string): { hour: number; minute: number } | undefined {
+  text = koreanHours(text);
+  if (CLOCK.test(text) || /정오/.test(text)) return undefined;
+  const time = text.match(HOUR_WORD);
+  if (!time || time[1]) return undefined;
+  const hour = Number(time[2]);
+  const minute = time[3] === '반' ? 30 : Number(time[4] ?? 0);
+  return hour >= 6 && hour <= 8 && minute <= 59 ? { hour, minute } : undefined;
+}
+
+export interface BareHourGuess {
+  /** 말한 시각 그대로("7시") */
+  said: string;
+  /** 짐작한 시작 시각 'HH:MM' */
+  start: string;
+  /** 짐작하지 않은 다른 쪽 'HH:MM' */
+  other: string;
+}
+
+/**
+ * 6~8시를 오전·오후 없이 말했을 때 지금 시각으로 짐작해요. 아침(06~08시)과 저녁(18~20시) 중 지금 이후 처음 오는 쪽이에요.
+ * 오늘이고 둘 다 지났으면 저녁 쪽으로 두어 "이미 지난 시간"을 알려요. 다른 날이고 둘 다 지났으면 다음 날 아침 쪽이에요.
+ * 짐작은 되묻는 말과 함께만 써요. 바로 예약하지 않고 사람이 한 번 더 확인해요.
+ */
+export function guessBareStart(text: string, now: number, date?: string): BareHourGuess | undefined {
+  const bare = bareOvertimeHour(text);
+  if (!bare) return undefined;
+  const am = `${pad(bare.hour)}:${pad(bare.minute)}`;
+  const pm = `${pad(bare.hour + 12)}:${pad(bare.minute)}`;
+  const kst = new Date(now + 9 * 3_600_000);
+  const nowMinutes = kst.getUTCHours() * 60 + kst.getUTCMinutes();
+  const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const next = [am, pm].find((t) => minutesOf(t) > nowMinutes);
+  const start = next ?? (date && date !== kstDate(now) ? am : pm);
+  return { said: `${bare.hour}시${bare.minute === 30 ? ' 반' : bare.minute ? ` ${bare.minute}분` : ''}`, start, other: start === am ? pm : am };
+}
+
+/** 짐작을 알리는 말. 화면 문구는 해요체예요. */
+export function bareHourNote(guess: BareHourGuess, now: number): string {
+  const [early, late] = [guess.start, guess.other].sort();
+  return `‘${guess.said}’는 ${early}인지 ${late}인지 알 수 없어요. 지금 시각 ${kstClock(now)} 기준으로 ${guess.start} 쪽을 찾았어요. ${guess.other} 쪽이면 "${guess.other}"처럼 말해 주세요`;
+}
+
+function kstClock(now: number): string {
+  const kst = new Date(now + 9 * 3_600_000);
+  return `${pad(kst.getUTCHours())}:${pad(kst.getUTCMinutes())}`;
 }
 
 /** 규칙으로 뽑는 품목 이름 하나의 길이 상한 */

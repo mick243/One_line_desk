@@ -153,8 +153,23 @@ describe('F2 회의실 찾기(읽기만)', () => {
   it('[F2-1] 지난 시간은 고쳐 달라고 해요', async () => {
     const t = await setup();
     const me = await t.loginAs(MOCK.staff);
-    const res = await ask(me, '오늘 8시 4명 회의실');
+    const res = await ask(me, '오늘 오전 8시 4명 회의실');
     expect(res.cards).toMatchObject([{ variant: 'rooms-conditions', headline: '이미 지난 시간이에요. 날짜나 시작 시각을 고쳐 주세요' }]);
+  });
+
+  it('[12/17] 오전·오후 없이 8시라고만 하면 지금(09:00) 기준으로 20:00을 찾고, 머리글로 알려요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const res = await ask(me, '오늘 8시 4명 회의실');
+    expect(res.cards.at(-1)).toMatchObject({
+      variant: 'rooms-conditions',
+      headline: '‘8시’는 08:00인지 20:00인지 알 수 없어요. 지금 시각 09:00 기준으로 20:00 쪽을 찾았어요. 08:00 쪽이면 "08:00"처럼 말해 주세요',
+    });
+    expect(res.cards[0]!.fields).toContainEqual({ name: '날짜·시간', value: expect.stringContaining('20:00') });
+    // 정규 근무 시간(오전 11시~오후 6시)은 되묻지 않아요: 5시는 17:00이에요.
+    const regular = await ask(me, '오늘 5시 4명 회의실');
+    expect(regular.cards.at(-1)!.headline).not.toContain('알 수 없어요');
+    expect(regular.cards[0]!.fields).toContainEqual({ name: '날짜·시간', value: expect.stringContaining('17:00') });
   });
 
   it('[F2-3] 처음부터 빈 방이 없으면 안내 카드 "그 시간엔 빈 회의실이 없어요" + 가까운 시간 대안 최대 2개예요', async () => {

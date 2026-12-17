@@ -1,6 +1,7 @@
 import { recordCutoff } from '@one-line-desk/shared';
 import type { AppContext } from '../../context';
 import type { DeskModule, PlanHandler } from '../../core/module';
+import { bareHourNote, guessBareStart } from '../../core/slots';
 import { RoomChat } from './chat';
 import { RoomEquipment, rentLinkHandler } from './equipment';
 import { MockRoomLedger } from './ledger-adapter';
@@ -35,9 +36,24 @@ export function createRoomsModule(ctx: AppContext): DeskModule {
   return {
     kind: 'rooms',
     async ask({ text, slots, aiParsed, user }) {
-      const { query, team, joint, teams } = await desk.withTeamSize(slotsToQuery(slots, ctx.ops.get().values.defaultMeetingMinutes), user, text);
+      // 오전·오후 없이 6~8시라고만 하면 지금 시각으로 짐작해 찾고, 머리글로 알려요. 칩을 고치면 다시 찾고, 예약은 [이 회의실로 예약]의 확인 시트에서 해요.
+      const now = ctx.now();
+      const guess = slots.start ? undefined : guessBareStart(text, now, slots.date);
+      const { query, team, joint, teams } = await desk.withTeamSize(
+        slotsToQuery(guess ? { ...slots, start: guess.start } : slots, ctx.ops.get().values.defaultMeetingMinutes),
+        user,
+        text,
+      );
       const { cards, found } = await desk.cards(query, user, {
-        headline: team ? teamSizeHeadline(team) : teams ? jointHeadline(teams) : joint ? JOINT_MEETING_HEADLINE : '이 조건으로 찾았어요',
+        headline: guess
+          ? bareHourNote(guess, now)
+          : team
+            ? teamSizeHeadline(team)
+            : teams
+              ? jointHeadline(teams)
+              : joint
+                ? JOINT_MEETING_HEADLINE
+                : '이 조건으로 찾았어요',
         ...(teams ? { joint: teams } : {}),
         evidence: '내가 쓴 문장에서 뽑은 조건 · 칩을 고치면 다시 찾아요',
         aiSummarized: aiParsed,
