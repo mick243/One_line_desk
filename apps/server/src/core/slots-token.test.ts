@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { ProposalTokens } from './proposal-token';
-import { equipmentIn, extractItemName, extractItemNames, parseDate, parseSlots, parseTime, repeatedSlots } from './slots';
+import {
+  bareHourNote,
+  bareOvertimeHour,
+  equipmentIn,
+  extractItemName,
+  extractItemNames,
+  guessBareStart,
+  parseDate,
+  parseSlots,
+  parseTime,
+  repeatedSlots,
+} from './slots';
 
 const NOW = Date.parse('2026-10-26T09:00:00+09:00');
 
@@ -109,12 +120,64 @@ describe('슬롯 뽑기', () => {
     ['10시 20분', '10:20'],
     ['3시', '15:00'],
     ['2시간짜리', undefined],
+    // 정규 근무(오전 11시~오후 6시)는 오전·오후 없이도 정해요: 11·12시는 그대로, 1~5시는 오후예요.
+    ['11시', '11:00'],
+    ['12시', '12:00'],
+    ['5시', '17:00'],
+    // 시간외 근무가 들어올 수 있는 6~8시는 아침인지 저녁인지 몰라서 되물어요(12/17).
+    ['6시', undefined],
+    ['6시 반', undefined],
     ['7시', undefined],
+    ['8시', undefined],
+    ['오전 6시', '06:00'],
     ['오전 7시', '07:00'],
+    ['저녁 8시', '20:00'],
+    ['18:00', '18:00'],
+    ['07:30', '07:30'],
     ['세시', '15:00'],
     ['오후 두 시 반', '14:30'],
   ])('시각: %s → %s', (text, time) => {
     expect(parseTime(text)).toBe(time);
+  });
+
+  it.each([
+    ['내일 7시 4명', { hour: 7, minute: 0 }],
+    ['6시 반에 회의', { hour: 6, minute: 30 }],
+    ['8시 10분', { hour: 8, minute: 10 }],
+    ['내일 오전 7시', undefined],
+    ['저녁 7시', undefined],
+    ['19:00', undefined],
+    ['내일 3시', undefined],
+    ['내일 9시', undefined],
+  ])('오전·오후 없는 6~8시 찾기: %s', (text, bare) => {
+    expect(bareOvertimeHour(text)).toEqual(bare);
+  });
+
+  describe('6~8시 짐작(지금 시각 기준, 12/17)', () => {
+    const at = (hhmm: string) => Date.parse(`2026-10-26T${hhmm}:00+09:00`);
+    it.each([
+      // [말, 지금, 날짜, 짐작한 시작, 다른 쪽]
+      ['7시', '05:00', undefined, '07:00', '19:00'],
+      ['7시', '09:00', undefined, '19:00', '07:00'],
+      ['7시 반', '15:20', undefined, '19:30', '07:30'],
+      ['6시', '15:20', undefined, '18:00', '06:00'],
+      ['8시', '15:20', '2026-10-27', '20:00', '08:00'],
+      // 둘 다 지났으면: 오늘은 저녁 쪽("이미 지난 시간"을 알려요), 다른 날은 다음 날 아침 쪽
+      ['7시', '21:30', '2026-10-26', '19:00', '07:00'],
+      ['7시', '21:30', '2026-10-27', '07:00', '19:00'],
+    ])('%s (지금 %s, 날짜 %s) → %s', (text, clock, date, start, other) => {
+      expect(guessBareStart(text, at(clock), date)).toMatchObject({ start, other });
+    });
+
+    it('오전·오후·24시간 시각이 있으면 짐작하지 않고, 알리는 말에는 두 후보와 지금 시각이 들어가요', () => {
+      expect(guessBareStart('저녁 7시', at('09:00'))).toBeUndefined();
+      expect(guessBareStart('19:00', at('09:00'))).toBeUndefined();
+      expect(guessBareStart('내일 3시', at('09:00'))).toBeUndefined();
+      const guess = guessBareStart('내일 7시 4명', at('15:20'), '2026-10-27')!;
+      expect(bareHourNote(guess, at('15:20'))).toBe(
+        '‘7시’는 07:00인지 19:00인지 알 수 없어요. 지금 시각 15:20 기준으로 19:00 쪽을 찾았어요. 07:00 쪽이면 "07:00"처럼 말해 주세요',
+      );
+    });
   });
 
   it.each([

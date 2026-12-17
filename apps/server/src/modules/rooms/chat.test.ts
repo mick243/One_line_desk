@@ -171,6 +171,25 @@ describe('채팅으로 예약(자동 실행 허용 목록)', () => {
     expect(fromThree.reply).toMatch(/^예약했어요: 회의실 3C · 3층, .*\(내 층에서 조건에 맞는 회의실\)/);
   });
 
+  it('[12/17] 오전·오후 없이 6~8시라고만 하면 지금 시각으로 짐작해 찾고, 시킨 말이어도 바로 예약하지 않고 되물어요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    // 시계는 월요일 09:00이라 내일 7시는 19:00 쪽이에요.
+    const out = await chat(me, '내일 7시 4명 회의실 잡아 줘');
+    expect(out.changed).toBe(false);
+    expect(out.reply).toContain('‘7시’는 07:00인지 19:00인지 알 수 없어요. 지금 시각 09:00 기준으로 19:00 쪽을 찾았어요');
+    expect(out.reply).toContain('[이 회의실로 예약]을 누르면 한 번 더 확인하고 예약해요');
+    expect(out.cards.some((c) => c.actions.primary?.type === 'propose')).toBe(true);
+    expect(await appReservations(t)).toHaveLength(0);
+    // 오전·오후나 24시간 시각을 말하면 되묻지 않고 바로 예약해요. 정규 근무(5시=17시)도 그대로예요.
+    const regular = await chat(me, '내일 5시 4명 회의실 잡아 줘');
+    expect(regular.changed).toBe(true);
+    expect(regular.reply).toMatch(/10월 27일\(화\) 17:00~18:00/);
+    const explicit = await chat(me, '내일 19:00 4명 회의실 잡아 줘');
+    expect(explicit.changed).toBe(true);
+    expect(explicit.reply).toMatch(/10월 27일\(화\) 19:00~20:00/);
+  });
+
   it('같은 요청 ID로 두 번 와도 한 번만 예약해요', async () => {
     const t = await setup();
     const me = await t.loginAs(MOCK.staff);

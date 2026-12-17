@@ -21,7 +21,7 @@ import type { AppContext } from '../../context';
 import type { AiGateway } from '../../core/ai/gateway';
 import type { AutoOutcome } from '../../core/plans';
 import { linkCard } from '../../core/router';
-import { parseSlots, parseTime, repeatedSlots } from '../../core/slots';
+import { bareHourNote, bareOvertimeHour, guessBareStart, parseSlots, parseTime, repeatedSlots } from '../../core/slots';
 import type { DeskUser } from '../../core/user';
 import {
   chatHelpCard,
@@ -168,7 +168,7 @@ const NEXT_MEETING = /다음\s*회의|이번\s*회의|내\s*회의|예약한\s*(
 export function interpretByRules(text: string, now: number): Interpretation {
   const kinds = loanKindsIn(text);
   // 회의 조건: 인원이나 말한 시각. "지금 빈 회의실 있어?"의 "지금"만으로는 회의를 찾는 문장으로 보지 않아요.
-  const meeting = Boolean(parseSlots(text, now).people || parseTime(text));
+  const meeting = Boolean(parseSlots(text, now).people || parseTime(text) || bareOvertimeHour(text));
   let intent: Intent;
   if (isBreakdown(text)) intent = 'equipment';
   else if (HELP_WORD.test(text)) intent = 'help';
@@ -310,7 +310,15 @@ export class RoomChat {
   ): Promise<Omit<ChatResult, 'aiParsed'>> {
     // 장비도 같이 빌리는 문장이면 장비 이름은 회의실 조건에서 빼요.
     const rentToo = it.kinds.length > 0 && RENT_VERB.test(text);
-    const slots = parseSlots(rentToo ? withoutLoanWords(text) : text, now);
+    const spoken = rentToo ? withoutLoanWords(text) : text;
+    const slots = parseSlots(spoken, now);
+    // 오전·오후 없이 6~8시라고만 하면(시간외 근무가 있을 수 있는 때) 지금 시각으로 짐작해 찾고, 바로 예약하지 않고 되물어요(12/17 사용자 결정).
+    const guess = slots.start ? undefined : guessBareStart(spoken, now, slots.date);
+    if (guess) {
+      slots.start = guess.start;
+      it.command = false;
+    }
+    const timeNote = guess ? bareHourNote(guess, now) : '';
     // "매주 목요일 3시"를 목요일 3시가 지난 뒤에 말하면 이번 주가 아니라 다음 주부터예요(11/5).
     if (repeatWeeksOf(text) && slots.date && slots.start && kstToEpoch(slots.date, slots.start) <= now) slots.date = addDays(slots.date, 7);
     // 인원을 말하지 않으면 내 팀에서 그 시간에 휴가·자리비움인 사람을 뺀 수로 찾고 잡아요(11/4).
@@ -362,7 +370,12 @@ export class RoomChat {
     if (teams) {
       // 다른 팀은 명단 인원(최대)이라 바로 잡지 않고, 확인 시트에서 고르기 요청까지 한 번에 확인해요.
       const found = await cards('이 조건으로 찾았어요');
-      return { reply: `${jointHeadline(teams)}. [이 회의실로 예약]을 누르면 한 번 더 확인해요`, cards: found, changed: false, code: 'joint' };
+      return {
+        reply: `${jointHeadline(teams)}. [이 회의실로 예약]을 누르면 한 번 더 확인해요${timeNote ? ` · ${timeNote}` : ''}`,
+        cards: found,
+        changed: false,
+        code: 'joint',
+      };
     }
     // 매주 반복(11/5): 여러 번을 한꺼번에 잡아서 바로 실행하지 않고, 카드에서 고르면 잡을 날을 확인 시트로 한 번 보여 줘요.
     const repeatWeeks = repeatWeeksOf(text);
@@ -381,7 +394,7 @@ export class RoomChat {
         )
       ).cards;
       return {
-        reply: `매주 ${repeatWeeks}번 잡을 회의실이에요${teamNote}${lengthNote}. 카드에서 고르면 잡을 날을 한 번 확인하고 예약해요(이미 예약된 주는 빼요)`,
+        reply: `매주 ${repeatWeeks}번 잡을 회의실이에요${teamNote}${lengthNote}${timeNote ? ` · ${timeNote}` : ''}. 카드에서 고르면 잡을 날을 한 번 확인하고 예약해요(이미 예약된 주는 빼요)`,
         cards: found,
         changed: false,
         code: 'repeat',
@@ -390,6 +403,7 @@ export class RoomChat {
     if (!it.command) {
       const found = await cards('이 조건으로 찾았어요');
       if (it.held) return { reply: it.held, cards: found, changed: false, code: 'held' };
+      if (timeNote) return { reply: `${timeNote}. [이 회의실로 예약]을 누르면 한 번 더 확인하고 예약해요`, cards: found, changed: false, code: 'time-guess' };
       return {
         reply: `이 조건으로 찾았어요${teamNote}${lengthNote}. [이 회의실로 예약]을 누르면 한 번 더 확인하고 예약해요`,
         cards: found,
