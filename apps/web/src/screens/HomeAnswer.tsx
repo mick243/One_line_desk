@@ -157,6 +157,18 @@ export function HomeAnswer({
         </p>
       )}
       <ReadLine read={answer.read} ai={answer.by === 'ai'} />
+      {answer.trace && answer.trace.steps.length > 0 && (
+        <details className='read-trace'>
+          <summary>
+            {answer.trace.byModel ? 'AI가 찾아본 순서' : '찾아본 순서'} · {answer.trace.steps.length}번
+          </summary>
+          <ol>
+            {answer.trace.steps.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ol>
+        </details>
+      )}
       {answer.intent === 'mine' && answer.items.length === 0 && answer.links.length === 0 && answer.cards.length === 0 && emptyHint}
       {answer.team && <TeamScheduleList team={answer.team} oneDay={answer.period === 'today' || answer.period === 'tomorrow'} />}
       {answer.items.length > 0 && (

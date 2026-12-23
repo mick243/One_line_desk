@@ -36,6 +36,10 @@ async function chat(me: Session, text: string, requestId = newRequestId()): Prom
   return res.body as RoomChatResponse;
 }
 
+async function answer(me: Session, text: string, token: string, requestId = newRequestId()) {
+  return me.call('POST', '/api/rooms/chat', { text, requestId, reask: { token } });
+}
+
 async function appReservations(t: TestApp) {
   return (
     await t.db.query<{ id: string; room_id: string; pseudonym_id: string }>(
@@ -178,7 +182,9 @@ describe('채팅으로 예약(자동 실행 허용 목록)', () => {
     const out = await chat(me, '내일 7시 4명 회의실 잡아 줘');
     expect(out.changed).toBe(false);
     expect(out.reply).toContain('‘7시’는 07:00인지 19:00인지 알 수 없어요. 지금 시각 09:00 기준으로 19:00 쪽을 찾았어요');
-    expect(out.reply).toContain('[이 회의실로 예약]을 누르면 한 번 더 확인하고 예약해요');
+    // ADR-30 초안(12/21 임시): 짐작한 후보는 그대로 보여 주고, 오전·오후를 버튼으로 물어요.
+    expect(out.reply).toContain('오전 7시예요, 오후 7시예요?');
+    expect(out.ask?.choices).toEqual(['오전 7시', '오후 7시']);
     expect(out.cards.some((c) => c.actions.primary?.type === 'propose')).toBe(true);
     expect(await appReservations(t)).toHaveLength(0);
     // 오전·오후나 24시간 시각을 말하면 되묻지 않고 바로 예약해요. 정규 근무(5시=17시)도 그대로예요.
@@ -380,11 +386,10 @@ describe('채팅으로 예약(자동 실행 허용 목록)', () => {
     expect(out.cards[0]!.actions.secondary).toEqual([{ type: 'reask', text: '문의함에서 찾기', kind: 'navi' }]);
   });
 
-  it('빠진 조건을 되물을 때 "알려 주면 바로 예약"이라고 약속하지 않고 한 문장으로 다시 말해 달라고 해요(QA D-B02)', async () => {
+  it('빠진 조건을 되물을 때 "알려 주면 바로 예약"이라고 약속하지 않아요(QA D-B02)', async () => {
     const t = await setup();
     const me = await t.loginAs(MOCK.staff);
     const out = await chat(me, '회의실 잡아 줘');
-    expect(out.reply).toContain('조건을 모두 넣어 한 번에 다시 말해 주세요');
     expect(out.reply).not.toContain('바로 예약할게요');
   });
 
@@ -942,5 +947,358 @@ describe('실사용 신호(11/17): chat-intent는 규칙·모델 같음 값만 �
     t.ctx.gateway = new AiGateway(provider, true, t.db);
     await chat(await t.loginAs(MOCK.staff), '내일 3시 노트북 빌릴 수 있어?');
     expect(seen).toEqual([true, false, false]);
+  });
+});
+
+describe('되묻기(ADR-30 초안, 12/21 임시 · 12/21 줄이기)', () => {
+  it('날짜·시각이 빠지면 실제로 비어 있는 때를 버튼으로 한 번에 묻고, 누르면 바로 예약해요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await chat(me, '6명 회의실 잡아 줘');
+    expect(first.reply).toBe('언제 잡을까요? 예약이 안 잡혀 있는 시간 목록이에요');
+    expect(first.changed).toBe(false);
+    const choices = first.ask!.choices;
+    for (const c of choices) expect(c).toMatch(/^(오늘|내일|모레) 오[전후] \d{1,2}시( \d+분)?$/);
+    // 비어 있는 시간 전부를 날짜별로 줘요(시험 시계 월 09:00 → 오늘·내일·모레, 정시 1시간 단위).
+    const groups = first.ask!.groups!;
+    expect(groups.map((g) => g.label)).toEqual(['오늘 · 10월 26일(월)', '내일 · 10월 27일(화)', '모레 · 10월 28일(수)']);
+    expect(groups[1]!.times[0]).toBe('오전 9시');
+    expect(groups[1]!.times.some((time) => time.includes('분'))).toBe(false);
+    expect(groups[1]!.times.at(-1)).toBe('오후 5시');
+    expect(choices).toEqual(groups.flatMap((g) => g.times.map((time) => `${g.prefix}${time}`)));
+    expect(groups[1]!.times.length).toBeLessThanOrEqual(9);
+    expect(await appReservations(t)).toHaveLength(0);
+
+    const done = (await answer(me, choices[2]!, first.ask!.token)).body as RoomChatResponse;
+    expect(done.changed).toBe(true);
+    expect(done.reply).toMatch(/^예약했어요: /);
+    expect(await appReservations(t)).toHaveLength(1);
+  });
+
+  it('날을 말했으면 그날 비어 있는 시각만 버튼으로 줘요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await chat(me, '내일 6명 회의실 잡아 줘');
+    expect(first.ask?.groups).toEqual([{ label: '10월 27일(화)', prefix: '', times: expect.any(Array) }]);
+    for (const c of first.ask!.choices) expect(c).toMatch(/^오[전후] \d{1,2}시( \d+분)?$/);
+    const done = (await answer(me, first.ask!.choices[0]!, first.ask!.token)).body as RoomChatResponse;
+    expect(done.changed).toBe(true);
+    expect(done.reply).toMatch(/10월 27일\(화\)/);
+  });
+
+  it('글로 답해도 처음 문장이 시키는 말이었으면 바로 예약해요(결정 대기 A 개정)', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await chat(me, '내일 6명 회의실 잡아 줘');
+    const typed = (await answer(me, '3시쯤', first.ask!.token)).body as RoomChatResponse;
+    expect(typed.changed).toBe(true);
+    expect(typed.reply).toMatch(/10월 27일\(화\) 15:00~16:00/);
+    expect(await appReservations(t)).toHaveLength(1);
+  });
+
+  it('처음 문장이 묻는 말이면 답해도 카드로만 보여 줘요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await chat(me, '6명 회의실 있어?');
+    expect(first.ask).toBeDefined();
+    const picked = (await answer(me, first.ask!.choices[0]!, first.ask!.token)).body as RoomChatResponse;
+    expect(picked.changed).toBe(false);
+    expect(picked.cards.some((c) => c.actions.primary?.type === 'propose')).toBe(true);
+    expect(await appReservations(t)).toHaveLength(0);
+  });
+
+  it('인원을 말하지 않으면 팀 인원으로 보고, 인원을 따로 묻지 않고 비어 있는 때를 물어요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await chat(me, '회의실 잡아 줘');
+    expect(first.reply).toBe('언제 잡을까요? 예약이 안 잡혀 있는 시간 목록이에요');
+    const done = (await answer(me, first.ask!.choices[0]!, first.ask!.token)).body as RoomChatResponse;
+    expect(done.changed).toBe(true);
+    expect(await appReservations(t)).toHaveLength(1);
+  });
+
+  it('6~8시는 오전·오후 버튼으로 고르면 그 시각으로 예약해요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const out = await chat(me, '내일 7시 4명 회의실 잡아 줘');
+    const picked = (await answer(me, '오전 7시', out.ask!.token)).body as RoomChatResponse;
+    expect(picked.changed).toBe(true);
+    expect(picked.reply).toMatch(/10월 27일\(화\) 07:00~08:00/);
+  });
+
+  it('토큰은 한 번만, 본인만, 5분 안에만 써요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const other = await t.loginAs(MOCK.dev);
+    const first = await chat(me, '6명 회의실 있어?');
+    const token = first.ask!.token;
+    const pick = first.ask!.choices[0]!;
+
+    const stranger = (await answer(other, pick, token)).body as RoomChatResponse;
+    expect(stranger.reply).toContain('처음부터 한 문장으로 다시 말해 주세요');
+
+    expect(((await answer(me, pick, token)).body as RoomChatResponse).reply).not.toContain('처음부터');
+    expect(((await answer(me, pick, token)).body as RoomChatResponse).reply).toContain('처음부터 한 문장으로 다시 말해 주세요');
+
+    const late = await chat(me, '6명 회의실 있어?');
+    t.advance(5 * 60_000 + 1);
+    expect(((await answer(me, '내일 오후 2시', late.ask!.token)).body as RoomChatResponse).reply).toContain('처음부터 한 문장으로 다시 말해 주세요');
+    const forged = await answer(me, '내일 오후 2시', `${late.ask!.token.slice(0, -2)}AA`);
+    expect((forged.body as RoomChatResponse).reply).toContain('처음부터 한 문장으로 다시 말해 주세요');
+    expect(await appReservations(t)).toHaveLength(0);
+  });
+
+  it('칸이 없는 답은 다른 일로 보고 새 문장으로 다뤄요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await chat(me, '6명 회의실 잡아 줘');
+    const moved = (await answer(me, '내 예약 보여 줘', first.ask!.token)).body as RoomChatResponse;
+    expect(moved.ask).toBeUndefined();
+    expect(moved.reply).not.toContain('잡을까요');
+    expect(await appReservations(t)).toHaveLength(0);
+  });
+
+  it('장비 종류가 빠지면 장비 버튼으로 묻고, 고르면 그 장비 카드를 보여 줘요(장비 이름 없는 문장은 ADR-19대로 바로 빌리지 않아요)', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await chat(me, '내일 3시부터 1시간 장비 빌려 줘');
+    expect(first.ask?.question).toBe('어떤 장비를 빌릴까요?');
+    expect(first.ask?.choices).toEqual([...LOAN_KINDS]);
+    const rented = (await answer(me, '노트북', first.ask!.token)).body as RoomChatResponse;
+    expect(rented.changed).toBe(false);
+    expect(rented.reply).toBe('10월 27일(화) 15:00~16:00 기준이에요. [빌리기]를 누르면 바로 빌려요');
+    expect(await loans(t)).toHaveLength(0);
+  });
+
+  it('감사 로그에는 결과 코드만 남아요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await chat(me, '6명 회의실 있어?');
+    await answer(me, '내 예약 보여 줘', first.ask!.token);
+    await chat(me, '내일 6명 회의실 있어?');
+    const { rows } = await t.db.query<{ result: string }>("select result from audit_log where action = 'chat' order by id");
+    expect(rows.map((r) => r.result)).toEqual(['reask', 'my', 'reask']);
+  });
+});
+
+describe('대화 맥락 이어 가기(ADR-31 초안, 12/21 임시 · 12/21 줄이기)', () => {
+  async function say(me: Session, text: string, context?: string) {
+    const res = await me.call('POST', '/api/rooms/chat', { text, requestId: newRequestId(), ...(context ? { context: { token: context } } : {}) });
+    expect(res.status).toBe(200);
+    return res.body as RoomChatResponse;
+  }
+
+  it('"4시로 잡아 줘"처럼 앞을 가리키며 시키면 앞 조건에 이어 바로 예약해요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await say(me, '내일 3시 6명');
+    expect(first.context).toBeTruthy();
+    const next = await say(me, '4시로 잡아 줘', first.context);
+    expect(next.continued).toBe(true);
+    expect(next.changed).toBe(true);
+    expect(next.reply).toMatch(/10월 27일\(화\) 16:00~17:00/);
+    expect(await appReservations(t)).toHaveLength(1);
+  });
+
+  it('"4시로"처럼 묻기만 하면 이어 찾아 카드로 보여 줘요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await say(me, '내일 3시 6명');
+    const next = await say(me, '4시로', first.context);
+    expect(next.continued).toBe(true);
+    expect(next.changed).toBe(false);
+    expect(JSON.stringify(next.cards)).toContain('16:00');
+    expect(JSON.stringify(next.cards)).toContain('6명');
+    expect(await appReservations(t)).toHaveLength(0);
+  });
+
+  it('바로 잡은 뒤 "4시로 바꿔 줘"면 앞 예약은 그대로 두고 새 후보만 보여 줘요(두 개가 되지 않게)', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const booked = await say(me, '내일 3시 6명 회의실 잡아 줘');
+    expect(booked.changed).toBe(true);
+    const moved = await say(me, '4시로 바꿔 줘', booked.context);
+    expect(moved.changed).toBe(false);
+    expect(moved.reply).toContain('앞에서 잡은 예약은 그대로예요');
+    expect(JSON.stringify(moved.cards)).toContain('16:00');
+    expect(await appReservations(t)).toHaveLength(1);
+  });
+
+  it('앞을 가리키는 말이 없거나, 남의 맥락이거나, 10분이 지나면 새 문장으로 다뤄요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const other = await t.loginAs(MOCK.dev);
+    const first = await say(me, '내일 3시 6명');
+    expect((await say(me, '내일 5시 2명', first.context)).continued).toBeUndefined();
+    expect((await say(other, '4시로', first.context)).continued).toBeUndefined();
+    t.advance(10 * 60_000 + 1);
+    expect((await say(me, '4시로', first.context)).continued).toBeUndefined();
+  });
+
+  it('감사 로그에는 ctx- 결과 코드만 남아요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const first = await say(me, '내일 3시 6명');
+    await say(me, '4시로', first.context);
+    const { rows } = await t.db.query<{ result: string }>("select result from audit_log where action = 'chat' order by id");
+    expect(rows.map((r) => r.result)).toEqual(['cards', 'ctx-cards']);
+  });
+});
+
+describe('카드 버튼이 곧 확인(12/21 줄이기)', () => {
+  it('회의실 카드 [이 회의실로 예약] 한 번으로 시트 없이 예약하고, 같은 버튼을 다시 눌러도 한 번만 잡아요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const out = await chat(me, '내일 3시 6명');
+    const primary = out.cards.find((c) => c.actions.primary?.type === 'propose')!.actions.primary as Extract<CardAction, { type: 'propose' }>;
+    expect(primary.oneTap).toBe(true);
+    const done = (await me.call('POST', '/api/plans/direct', { proposalToken: primary.proposalToken })).body as PlanConfirmResponse;
+    expect(done.status).toBe('done');
+    const again = (await me.call('POST', '/api/plans/direct', { proposalToken: primary.proposalToken })).body as PlanConfirmResponse;
+    expect(again.status).toBe('done');
+    expect(await appReservations(t)).toHaveLength(1);
+  });
+
+  it('여러 팀 회의·매주 반복은 카드 버튼으로 바로 잡지 못하고 시트를 거쳐요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const out = await chat(me, '내일 3시 6명 매주 4번');
+    const primary = out.cards.find((c) => c.actions.primary?.type === 'propose')?.actions.primary as Extract<CardAction, { type: 'propose' }> | undefined;
+    if (!primary) return;
+    expect(primary.oneTap).toBeUndefined();
+    const res = await me.call('POST', '/api/plans/direct', { proposalToken: primary.proposalToken });
+    expect(res.status).toBe(400);
+    expect(await appReservations(t)).toHaveLength(0);
+  });
+});
+
+describe('여러 단계 plan: 회의실 + 장비(ADR-32 초안, 12/21 임시)', () => {
+  async function bundleCard(me: Session, text: string) {
+    const res = await me.call('POST', '/api/rooms/chat', { text, requestId: newRequestId(), noAuto: true });
+    const out = res.body as RoomChatResponse;
+    const card = out.cards.find((c) => c.actions.primary?.type === 'propose')!;
+    return { out, card, token: (card.actions.primary as Extract<CardAction, { type: 'propose' }>).proposalToken };
+  }
+
+  it('카드 하나를 고르면 확인 시트에 단계가 번호로 보이고, 확인 한 번으로 예약과 대여를 같이 해요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const { card, token } = await bundleCard(me, '내일 3시 6명 회의실 잡고 빔프로젝터도 빌려 줘');
+    expect(card.fields).toContainEqual({ name: '같이 빌릴 장비', value: '빔프로젝터 · 확인 한 번으로 같이 해요' });
+    expect(await appReservations(t)).toHaveLength(0);
+
+    const sheet = (await me.call('POST', '/api/plans', { proposalToken: token })).body as PlanCreateResponse;
+    if (sheet.status !== 'sheet') throw new Error('시트가 없어요');
+    expect(sheet.sheet.title).toBe('회의실 예약과 장비 대여를 한 번에 할까요?');
+    expect(sheet.sheet.lines[0]).toMatch(/^① 회의실 예약: /);
+    expect(sheet.sheet.lines).toContain('② 장비 빌리기: 빔프로젝터 (회의 시간 동안)');
+    expect(sheet.sheet.confirmLabel).toBe('예약하고 빌리기');
+
+    const done = (await me.call('POST', `/api/plans/${sheet.planId}/confirm`)).body as PlanConfirmResponse;
+    expect(done).toMatchObject({ status: 'done', card: { headline: '예약하고 장비도 빌렸어요' } });
+    const reservations = await appReservations(t);
+    expect(reservations).toHaveLength(1);
+    const lent = await loans(t);
+    expect(lent).toHaveLength(1);
+    expect(lent[0]!.reservation_id).toBe(reservations[0]!.id);
+    // 대여는 확인된 묶음에서 나온 하위 plan(rooms:rent)으로 들어가요.
+    const { rows } = await t.db.query<{ action: string; state: string; result_ref: string | null }>(
+      'select action, state, result_ref from plans where action = $1',
+      ['rent'],
+    );
+    expect(rows).toEqual([{ action: 'rent', state: 'done', result_ref: expect.any(String) }]);
+  });
+
+  it('장비가 남지 않았으면 회의실만 잡고 못 빌린 장비를 알려요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const other = await t.loginAs(MOCK.dev);
+    // 다른 사람이 같은 시간 빔프로젝터 둘을 먼저 빌려요.
+    expect((await chat(other, '내일 3시부터 1시간 빔프로젝터 빌려 줘')).changed).toBe(true);
+    expect((await chat(other, '내일 3시부터 1시간 빔프로젝터 빌려 줘')).changed).toBe(true);
+    const { token } = await bundleCard(me, '내일 3시 6명 회의실 잡고 빔프로젝터도 빌려 줘');
+    const sheet = (await me.call('POST', '/api/plans', { proposalToken: token })).body as PlanCreateResponse;
+    if (sheet.status !== 'sheet') throw new Error('시트가 없어요');
+    const done = (await me.call('POST', `/api/plans/${sheet.planId}/confirm`)).body as PlanConfirmResponse;
+    if (done.status !== 'done') throw new Error('예약이 안 됐어요');
+    expect(done.card.fields).toContainEqual({ name: '못 빌린 장비', value: '빔프로젝터 · 그 시간에 남은 게 없어요. 회의실은 잡았어요' });
+    expect(await appReservations(t)).toHaveLength(1);
+    expect(await loans(t)).toHaveLength(2);
+  });
+
+  it('회의를 취소하면 같이 빌린 장비도 같이 취소돼요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const { token } = await bundleCard(me, '내일 3시 6명 회의실 잡고 노트북도 빌려 줘');
+    const sheet = (await me.call('POST', '/api/plans', { proposalToken: token })).body as PlanCreateResponse;
+    if (sheet.status !== 'sheet') throw new Error('시트가 없어요');
+    const done = (await me.call('POST', `/api/plans/${sheet.planId}/confirm`)).body as PlanConfirmResponse;
+    if (done.status !== 'done') throw new Error('예약이 안 됐어요');
+    const cancel = fixedOf(done.card, '취소');
+    expect((await me.call(cancel.method, cancel.path)).status).toBe(200);
+    expect(await appReservations(t)).toHaveLength(0);
+    expect(await loans(t)).toHaveLength(0);
+  });
+});
+
+describe('읽기 도구 고르기: 가장 빠른 빈 회의실(ADR-33 초안, 12/21 임시)', () => {
+  class StepProvider implements LlmProvider {
+    readonly name = 'anthropic' as const;
+    steps: unknown[] = [];
+    inputs: string[] = [];
+    async complete<T>(req: StructuredRequest<T>): Promise<ProviderResult<T>> {
+      if (req.purpose !== 'chat-earliest') return { output: req.schema.parse(req.fallback()), inputTokens: 1, outputTokens: 1 };
+      this.inputs.push(req.input);
+      return { output: req.schema.parse(this.steps.shift() ?? { done: true }), inputTokens: 1, outputTokens: 1 };
+    }
+  }
+
+  async function withSteps(steps: unknown[]) {
+    const provider = new StepProvider();
+    provider.steps = steps;
+    const t = await createTestApp({ provider });
+    opened.push(t);
+    await t.modules.find((m) => m.kind === 'rooms')!.seed!();
+    t.ctx.gateway = new AiGateway(provider, true, t.db);
+    return { t, provider, me: await t.loginAs(MOCK.staff) };
+  }
+
+  it('모델 없이는 오늘부터 일하는 날 차례로 찾고, 찾은 때를 카드로만 보여 줘요', async () => {
+    const t = await setup();
+    const me = await t.loginAs(MOCK.staff);
+    const out = await chat(me, '6명 회의실 제일 빠른 거 잡아 줘');
+    expect(out.reply).toMatch(/^가장 빠른 때는 10월 26일\(월\) \d\d:\d\d이에요\(1번 찾아봤어요\)/);
+    expect(out.trace).toMatchObject({ byModel: false });
+    expect(out.trace!.steps[0]).toMatch(/^10월 26일\(월\) 09:00 이후 → \d\d:\d\d에 빈 회의실 \d곳/);
+    expect(out.changed).toBe(false);
+    // 후보는 하나만, 카드 버튼 한 번으로 잡아요(12/21 줄이기).
+    expect(out.cards).toHaveLength(1);
+    expect(out.cards[0]!.actions.primary).toMatchObject({ type: 'propose', oneTap: true });
+    expect(await appReservations(t)).toHaveLength(0);
+  });
+
+  it('모델이 고른 날·시각으로 읽기 도구를 부르고, 결과 한 줄을 다음 걸음에 보여 줘요', async () => {
+    const { t, provider, me } = await withSteps([
+      { done: false, date: '2026-10-28', from: '17:30' },
+      { done: false, date: '2026-10-29', from: '13:00' },
+    ]);
+    const out = await chat(me, '6명 회의실 수요일 늦게나 목요일 오후 중에 제일 빠른 거');
+    expect(out.trace?.byModel).toBe(true);
+    expect(out.trace!.steps).toHaveLength(2);
+    expect(out.trace!.steps[0]).toBe('10월 28일(수) 17:30 이후 → 빈 회의실 없음');
+    expect(out.reply).toMatch(/^가장 빠른 때는 10월 29일\(목\) 13:00이에요\(2번 찾아봤어요\)/);
+    // 두 번째 걸음의 모델 입력에 첫 결과 한 줄이 있어요. 예약자·사람 이름은 없어요.
+    expect(provider.inputs[1]).toContain('1. 10월 28일(수) 17:30 이후 → 빈 회의실 없음');
+    expect(provider.inputs.join('\n')).not.toMatch(/하늘|도윤|서연|pseudonym/);
+    expect(await appReservations(t)).toHaveLength(0);
+  });
+
+  it('모델이 범위 밖 날을 고르면 그 걸음에서 멈추고 아무것도 쓰지 않아요', async () => {
+    const { t, me } = await withSteps([{ done: false, date: '2027-03-01', from: '09:00' }]);
+    const out = await chat(me, '6명 회의실 제일 빠른 거 잡아 줘');
+    expect(out.trace?.steps ?? []).toHaveLength(0);
+    expect(out.reply).toContain('빈 회의실이 없어요. 날짜를 말해 주세요');
+    expect(await appReservations(t)).toHaveLength(0);
+    expect((await t.db.query('select 1 from plans')).rows).toHaveLength(0);
   });
 });

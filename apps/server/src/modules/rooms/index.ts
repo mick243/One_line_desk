@@ -18,6 +18,8 @@ export function createRoomsModule(ctx: AppContext): DeskModule {
   const ledger = new MockRoomLedger();
   const desk = new RoomDesk(ctx, ledger);
   const equipment = new RoomEquipment(ctx);
+  // 여러 단계 plan(ADR-32 초안): 회의실 예약 plan 안에서 장비를 같이 빌려요.
+  desk.bundleRent = (q, user, now, parentPlanId, p) => equipment.rentInPlan(q, user, now, parentPlanId, p);
   const chat = new RoomChat(ctx, desk, equipment);
 
   ctx.services.rooms = {

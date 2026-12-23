@@ -49,6 +49,11 @@ export interface PlanHandler<P> {
   /** 채팅 자동 실행 허용 목록(ADR-19). 참이면 사람이 채팅으로 직접 시킨 명령을 확인 시트 없이 PlanService.auto로 실행해요. */
   autoAllowed?: boolean;
   sheet?(params: P, user: DeskUser): Promise<PlanSheet>;
+  /**
+   * 카드 버튼이 곧 확인(12/21 임시, ADR-19 개정 초안): 참이면 카드의 [예약]·[빌리기] 한 번으로 시트 없이 실행해요(/api/plans/direct).
+   * 카드에 실행할 내용(무엇·언제·어디)이 모두 보이는 가벼운 쓰기만이에요. 사람에게 가는 일·돈·인사는 늘 시트예요.
+   */
+  oneTap?(params: P): boolean;
   /** 확인 순간 다시 검사하고 실행해요. 겹침은 막힘으로 돌려줘요(R5). */
   /** 트랜잭션 ex.q 안에서 쓰기만 해요. 여기서 LLM(ctx.gateway)을 부르지 않아요. 게이트웨이가 ctx.db에 비용 행을 써서 PGlite(연결 하나)에서는 서로 기다리다 멈춰요. AI 판단은 제안 때 해서 토큰에 담아요. */
   execute(params: P, ex: ExecContext): Promise<ExecOutcome>;

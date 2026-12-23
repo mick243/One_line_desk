@@ -2858,3 +2858,39 @@ select:focus-visible {
 .team-today-people {
   margin: 8px 0 0;
 }
+
+/* 되묻기 답 버튼 줄(ADR-30 초안). 대화창(.room-log)은 옆으로 넘치는 걸 잘라서, 페이지 여백만큼 늘리는 칩 줄 기본값이면
+   첫 버튼 왼쪽 테두리(바깥 1px 그림자)와 초점 테두리가 잘려요. 대화창 안에서는 늘리지 않고 안쪽에 4px을 둬요. */
+.reask .scroll-chips .chips.scroll-x {
+  margin-inline: 0;
+  padding-inline: 4px;
+}
+
+/* 읽기 도구로 찾아본 순서(ADR-33 초안). "어떻게 알아들었는지 보기"(.read-line)와 같은 접는 줄이에요. */
+.read-trace {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+.read-trace summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.read-trace ol {
+  margin: var(--space-2xs) 0 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: 2px;
+}
+
+/* 비어 있는 시간 전부(12/21): 날짜마다 이름 한 줄 + 줄바꿈되는 시각 버튼이에요. 바깥 1px 테두리가 잘리지 않게 안쪽 여백을 둬요. */
+.reask-day {
+  padding-inline: 4px;
+  margin-bottom: var(--space-xs);
+}
+.reask-day-label {
+  margin: 0 0 var(--space-2xs);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}

@@ -23,7 +23,8 @@ interface McpToolMeta {
 
 export interface ToolDef {
   name: string;
-  module: ModuleKind;
+  /** home: 홈 채팅 에이전트(ADR-34 초안)가 여러 모듈 서비스로 읽는 도구 */
+  module: ModuleKind | 'home';
   access: 'read';
   mcpExposed: boolean;
   description: string;
@@ -69,6 +70,53 @@ export const TOOLS: ToolDef[] = [
       people: { type: 'integer', description: '인원' },
       equipment: { type: 'string[]', description: '정해진 장비 목록 중에서', optional: true },
       floor: { type: 'string', description: '층', optional: true },
+    },
+  },
+  // ADR-34 1단계 초안(12/21 임시): 홈 채팅 에이전트의 읽기 도구. 모두 각 모듈 서비스(홈 안 읽기 전용 답)로만 읽고 쓰기는 없어요.
+  // 모델은 도구 이름과 "사용자 질문 글의 한 부분"만 골라요. 결과 한 줄은 서버가 만든 수·종류뿐이에요(이름·글 없음).
+  {
+    name: 'home_my_items',
+    module: 'home',
+    access: 'read',
+    mcpExposed: false,
+    description:
+      '그 기간 내 일(내 예약·대여·초대·문의·휴가·같이 채워요·받은 요청)을 종류별 수로 모아요. 아침 정리면 읽지 않은 결재 차례·새 공지 알림 수도 세요(앱 알림 표의 수만). 남의 이름·연차 숫자는 없어요.',
+    input: { period: { type: 'string', description: 'today · tomorrow · this-week · next-week · recent' } },
+  },
+  {
+    name: 'home_rooms_answer',
+    module: 'rooms',
+    access: 'read',
+    mcpExposed: false,
+    description: '질문 글의 회의실 부분으로 빈 회의실·장비 현황 카드를 찾아요(홈에서는 예약 버튼 없이). 결과는 카드 수예요.',
+    input: { query: { type: 'string', description: '사용자 질문 글의 한 부분', maxLength: 100 } },
+  },
+  {
+    name: 'home_navi_answer',
+    module: 'navi',
+    access: 'read',
+    mcpExposed: false,
+    description: '질문 글의 담당 부분으로 담당 카드를 찾아요. 결과는 찾음·못 찾음과 카드 수예요.',
+    input: { query: { type: 'string', description: '사용자 질문 글의 한 부분', maxLength: 100 } },
+  },
+  {
+    name: 'home_notices_answer',
+    module: 'notices',
+    access: 'read',
+    mcpExposed: false,
+    description: '질문 글의 공지 부분으로 공지 카드를 찾아요. 결과는 카드 수예요.',
+    input: { query: { type: 'string', description: '사용자 질문 글의 한 부분', maxLength: 100 } },
+  },
+  {
+    name: 'rooms_earliest_free',
+    module: 'rooms',
+    access: 'read',
+    mcpExposed: false,
+    // ADR-33 초안(12/21 임시): 회의실 채팅의 읽기 도구 고르기(core/read-loop.ts). 모델은 날짜·시작 시각만 고르고, 결과는 시각·회의실 이름·수뿐이에요.
+    description: '그날 정한 시각 뒤로 조건(인원·길이)에 맞는 가장 빠른 빈 시간과 회의실 이름(최대 3개)을 찾아요. 예약자·회의 제목은 없어요.',
+    input: {
+      date: { type: 'string', description: 'YYYY-MM-DD' },
+      from: { type: 'string', description: 'HH:MM. 이 시각부터 찾아요' },
     },
   },
   // 11/3 2단계(ADR-14 개정, 사용자 결정): 읽기 도구 셋을 더해요. 모두 규칙·색인만 쓰고 LLM을 부르지 않아요.
@@ -205,7 +253,7 @@ export const MCP_TOOLS: McpToolDef[] = TOOLS.filter((t): t is McpToolDef => t.mc
 /** MCP 전체 스위치·모듈 스위치가 켬이고, 운영자가 그 도구를 따로 끄지 않았을 때만 나와요(M5, 11/2 도구별 스위치). */
 export function listMcpTools(settings: OpsSettings): McpToolDef[] {
   if (!settings.mcp) return [];
-  return MCP_TOOLS.filter((t) => settings.modules[t.module] === 'on' && !settings.mcpToolsOff.includes(t.name));
+  return MCP_TOOLS.filter((t) => t.module !== 'home' && settings.modules[t.module] === 'on' && !settings.mcpToolsOff.includes(t.name));
 }
 
 /** 모듈 호출에는 그 모듈 허용 목록의 도구만 넣어요(ADR-10). */

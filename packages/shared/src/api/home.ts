@@ -166,6 +166,8 @@ export interface HomeAskResponse {
   read?: ReadNote;
   /** 자리비움 알리기 미리 채움(11/5). 문장에서 서버가 규칙으로 뽑은 종류·날·시각만이에요(글 없음, 저장 안 함). */
   away?: AwayDraft;
+  /** 홈 채팅 에이전트가 찾아본 순서(ADR-34 1단계 초안). 서버가 만든 한 줄씩(수·종류만)이에요. byModel이면 AI가 고른 순서예요. */
+  trace?: { steps: string[]; byModel: boolean };
 }
 
 /** 홈 문장("내일 오후 외근이에요")에서 뽑은 자리비움 양식 값. 말하지 않은 칸은 비어 있고 양식 기본값을 써요. 사람이 [알리기]를 눌러야 정해져요. */

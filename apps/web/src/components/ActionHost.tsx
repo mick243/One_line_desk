@@ -171,6 +171,15 @@ export function ActionHost({
             setInviting(action);
             return;
           case 'propose': {
+            // 카드 버튼이 곧 확인(12/21 임시): 시트 없이 바로 실행하고, 결과는 누른 카드 자리에 보여 줘요(받을 자리가 없으면 시트로).
+            if (action.oneTap) {
+              const res = await api.directPlan(action.proposalToken, {});
+              if (onResult) {
+                wrote(from);
+                onResult(resultCards(res));
+              } else showOutcome(res, from);
+              return;
+            }
             const created = await api.createPlan(action.proposalToken);
             if (created.status === 'expired') {
               setShown({ title: '다시 찾았어요', message: created.message, cards: created.cards });
