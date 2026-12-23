@@ -115,8 +115,10 @@ export class PlanService {
   /** 공개 미리보기 [올리기]: 토큰과 사용자가 확정한 값으로 plan 만들기와 실행을 한 번에 해요(R2). */
   async direct(user: DeskUser, token: string, edits: Record<string, unknown>): Promise<PlanConfirmResponse> {
     const { payload, handler, expired } = this.open(user, token);
-    // 확인 시트가 있는 제안(회의실 예약 등)은 시트를 건너뛰고 바로 실행할 수 없어요(ADR-03).
-    if (handler.sheet) throw new DeskError('bad-request', 400, '확인 시트를 거쳐야 하는 제안이에요');
+    // 확인 시트가 있는 제안은 시트를 건너뛰고 바로 실행할 수 없어요(ADR-03).
+    // 예외(12/21 임시): 카드 버튼이 곧 확인인 가벼운 쓰기(oneTap, 고친 칸 없음)만 카드 버튼 한 번으로 실행해요.
+    const oneTap = Object.keys(edits).length === 0 && handler.oneTap?.(handler.schema.parse(payload.p)) === true;
+    if (handler.sheet && !oneTap) throw new DeskError('bad-request', 400, '확인 시트를 거쳐야 하는 제안이에요');
     const allowed = new Set(handler.editableKeys ?? []);
     for (const key of Object.keys(edits)) {
       if (!allowed.has(key)) throw new DeskError('bad-request', 400, '고칠 수 없는 칸이에요');

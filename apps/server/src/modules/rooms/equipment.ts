@@ -9,10 +9,12 @@ import {
   type MyLoansResponse,
   type RoomCancelResponse,
 } from '@one-line-desk/shared';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AppContext } from '../../context';
 import { DeskError } from '../../core/errors';
-import type { PlanHandler } from '../../core/module';
+import type { Queryable } from '../../core/db';
+import type { ExecOutcome, PlanHandler } from '../../core/module';
 import type { RentLink, RoomsEquipmentRead } from '../../core/services';
 import type { DeskUser } from '../../core/user';
 import { endLoanAction, loanBlockedCard, loanCard, loanEndedCard, roomEquipmentCard, stockCard, whenText, withSubject } from './cards';
@@ -112,7 +114,7 @@ export class RoomEquipment {
         end: kstIso(to),
         ...(o.reservationId ? { reservationId: o.reservationId } : {}),
       };
-      primary = { type: 'propose', text: '빌리기', proposalToken: this.ctx.plans.propose(user, 'rooms', 'rent', RentParamsSchema.parse(params)) };
+      primary = { type: 'propose', text: '빌리기', oneTap: true, proposalToken: this.ctx.plans.propose(user, 'rooms', 'rent', RentParamsSchema.parse(params)) };
     }
     return stockCard(stock, from, to, { kinds, checkedAt: now, aiSummarized: o.aiSummarized, primary });
   }
@@ -158,6 +160,23 @@ export class RoomEquipment {
 
   // ── 쓰기 ───────────────────────────────────────────────
 
+  /**
+   * 여러 단계 plan(ADR-32 초안, 12/21 임시): 확인된 회의실 예약 plan 안에서 장비 하나를 빌려요.
+   * 장비마다 같은 트랜잭션에 'rooms:rent' 하위 plan(실행 중)을 만들어, "확인된 plan으로만 대여" DB 트리거를 그대로 지나요.
+   * 하위 plan의 result_ref에 묶음 plan ID를 남겨요. 실행 로직은 [빌리기]와 같은 rentHandler예요.
+   */
+  async rentInPlan(q: Queryable, user: DeskUser, now: number, parentPlanId: string, p: RentParams): Promise<ExecOutcome> {
+    const params = RentParamsSchema.parse(p);
+    const planId = randomUUID();
+    await q.query(
+      "insert into plans (id, pseudonym_id, module, action, params, expires_at, state, result_ref) values ($1, $2, 'rooms', 'rent', $3, $4, 'executing', $5)",
+      [planId, user.pseudonymId, JSON.stringify(params), new Date(now + MINUTE).toISOString(), parentPlanId],
+    );
+    const out = await this.rentHandler().execute(params, { q, user, planId, now });
+    await q.query('update plans set state = $2, result = $3 where id = $1', [planId, out.status, JSON.stringify(out)]);
+    return out;
+  }
+
   /** 'rooms:rent' plan 처리기. 채팅 명령이면 자동 실행 허용 목록이에요(ADR-19). 실행은 plan 트랜잭션 q로만 해요. */
   rentHandler(): PlanHandler<RentParams> {
     return {
@@ -166,6 +185,8 @@ export class RoomEquipment {
       schema: RentParamsSchema,
       enabled: roomsWriteEnabled,
       autoAllowed: true,
+      // 카드 버튼이 곧 확인(12/21 임시): 장비·시간이 카드에 다 보여요.
+      oneTap: () => true,
       sheet: async (p) => ({
         title: '이 장비를 빌릴까요?',
         lines: [p.kind, whenText(Date.parse(p.start), Date.parse(p.end)), '신청하면 바로 확정이에요. 가져갈 곳은 확정 카드에 보여요.'],

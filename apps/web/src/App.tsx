@@ -247,7 +247,16 @@ export function App() {
               <LinkEntry me={me} token={entry.token} InquirySheet={webModules.InquirySheet} LeaveRequestSheet={webModules.LeaveRequestSheet} />
             )}
             {!entry && current === 'home' && barista && <CafeBoard />}
-            {!entry && current === 'home' && !barista && <Home key={pageKey} me={me} switches={config} onOpen={go} initialText={initial} autoRun={autoRun} />}
+            {!entry && current === 'home' && !barista && (
+              <Home
+                key={pageKey}
+                me={me}
+                switches={config}
+                onOpen={(to, text, auto) => (to === 'groupware' ? navigate(to) : go(to, text, auto))}
+                initialText={initial}
+                autoRun={autoRun}
+              />
+            )}
             {!entry && feature && current !== 'board' && (
               <FeaturePage
                 key={pageKey}

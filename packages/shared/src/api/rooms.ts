@@ -290,6 +290,24 @@ export interface RoomChatRequest {
   requestId: string;
   /** 다른 페이지에서 옮겨 와 사람이 보내기를 누르지 않은 문장이에요. 시키는 말이어도 자동으로 실행하지 않고 카드로만 보여 줘요. */
   noAuto?: boolean;
+  /** 되묻기에 답할 때(ADR-30 초안). 서버가 준 토큰을 그대로 돌려보내요. 화면 메모리에만 두고 URL·브라우저 저장소에 넣지 않아요. */
+  reask?: { token: string };
+  /** 앞 대화 맥락(ADR-31 초안). 바로 앞 답이 준 토큰이에요. 화면 메모리에만 둬요. */
+  context?: { token: string };
+}
+
+/** 되묻기(ADR-30 초안). 빠진 칸 하나를 짧게 묻고, 고를 수 있으면 버튼 글자를 줘요. */
+export interface RoomChatAsk {
+  question: string;
+  /** 누르면 그 글자를 답으로 보내요. 비면 글로 답해요. */
+  choices: string[];
+  /** 이미 알아들은 칸을 봉인한 값. 5분 뒤 만료, 한 번만 써요. */
+  token: string;
+  /**
+   * 비어 있는 시간 전부(12/21): 날짜별 묶음이에요. 버튼에는 times를 보이고, 누르면 prefix + 시각("내일 오전 9시")을 답으로 보내요.
+   * choices에도 같은 답 글이 모두 들어 있어요.
+   */
+  groups?: { label: string; prefix: string; times: string[] }[];
 }
 
 export interface RoomChatResponse {
@@ -302,4 +320,12 @@ export interface RoomChatResponse {
   aiParsed: boolean;
   /** 알아들은 것(11/5 시험). 해석 라벨만이에요. */
   read?: ReadNote;
+  /** 되묻기(ADR-30 초안) */
+  ask?: RoomChatAsk;
+  /** 이번에 찾거나 잡은 조건을 봉인한 값(ADR-31 초안). 다음 문장에 같이 보내면 "4시로"처럼 이어 말할 수 있어요. 10분 뒤 만료돼요. */
+  context?: string;
+  /** 앞 대화에 이어 붙여 찾았는지(ADR-31 초안) */
+  continued?: boolean;
+  /** 읽기 도구로 찾아본 순서(ADR-33 초안). 서버가 만든 한 줄씩이에요. byModel이면 AI가 고른 순서예요. */
+  trace?: { steps: string[]; byModel: boolean };
 }

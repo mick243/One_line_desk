@@ -111,6 +111,27 @@ export class Notifier {
     return { unread: items.filter((i) => !i.read).length, items };
   }
 
+  /**
+   * 읽지 않은 내 알림 수(홈 채팅 에이전트 아침 정리, ADR-34 초안). 모듈 또는 알림 글로 골라 수만 돌려줘요.
+   * 알림 글에는 내용이 없어서(이름·날짜·사유 0) 세기만 해요. 7일 지난 알림은 세지 않아요.
+   */
+  async unreadCount(user: Reader, pick: { module?: ModuleKind | 'core'; title?: string }): Promise<number> {
+    const cutoff = new Date(recordCutoff(this.now())).toISOString();
+    const { rows } = await this.db.query<{ n: number }>(
+      `select count(*)::int as n
+         from notifications n
+         left join notification_reads r on r.notification_id = n.id and r.pseudonym_id = $1
+        where (n.audience_pseudonym = $1
+               or ((n.audience_department = $2 or n.audience_role = any($4::text[])) and coalesce(n.exclude_pseudonym, '') <> $1))
+          and n.created_at >= $3
+          and r.notification_id is null
+          and ($5::text is null or n.module = $5)
+          and ($6::text is null or n.title = $6)`,
+      [user.pseudonymId, user.department, cutoff, [...(user.roles ?? [])], pick.module ?? null, pick.title ?? null],
+    );
+    return rows[0]?.n ?? 0;
+  }
+
   /** 읽음 표시. ids가 없으면 내게 보이는 알림을 모두 읽음으로 해요. 남의 알림 ID는 걸러져요. */
   async markRead(user: Reader, ids?: string[]): Promise<void> {
     await this.db.query(

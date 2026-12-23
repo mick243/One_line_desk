@@ -4,6 +4,7 @@ import {
   type Kind,
   type MyLoansResponse,
   type ReadNote,
+  type RoomChatAsk,
   type RoomChatPreview,
   type RoomChatResponse,
   roomChatPreview,
@@ -51,6 +52,16 @@ interface Turn {
   /** 알아들은 것(11/5 시험) */
   read?: ReadNote;
   failed?: boolean;
+  /** 서버가 되물었을 때(ADR-30 초안). 다음 답에 토큰을 같이 보내요. */
+  ask?: RoomChatAsk;
+  /** 이 문장이 되묻기에 답한 것이면 그때 받은 토큰. 화면 메모리에만 있어요. */
+  reask?: string;
+  /** 서버가 준 대화 맥락(ADR-31 초안). 다음 문장에 같이 보내요. */
+  context?: string;
+  /** 이 문장과 같이 보낸 앞 대화 맥락 */
+  sentContext?: string;
+  /** 읽기 도구로 찾아본 순서(ADR-33 초안) */
+  trace?: RoomChatResponse['trace'];
 }
 
 type Mode = 'auto' | 'confirm' | 'read-only';
@@ -117,8 +128,21 @@ export function RoomChat({
 
   async function send(masked: string, opts: { noAuto?: boolean } = {}) {
     const id = ++next.current;
+    // 바로 앞 답이 되물었으면 이번 문장을 그 답으로 보내요(ADR-30 초안). 토큰은 한 번만 써요.
+    const last = turns.at(-1);
+    const reask = !opts.noAuto && last?.ask && !last.failed ? last.ask.token : undefined;
+    // 되묻기 답이 아니면 바로 앞 답의 맥락을 같이 보내요(ADR-31 초안). 서버는 "4시로·아까 그 방"처럼 앞을 가리키는 말이 있을 때만 이어 붙여요.
+    const sentContext = !reask && !opts.noAuto && last?.context && !last.failed ? last.context : undefined;
     // 보낼 때마다 새 요청 ID예요. 같은 요청이 두 번 가도 서버가 한 번만 실행해요.
-    const turn: Turn = { id, text: masked, requestId: newRequestId(), noAuto: opts.noAuto, cards: [] };
+    const turn: Turn = {
+      id,
+      text: masked,
+      requestId: newRequestId(),
+      noAuto: opts.noAuto,
+      cards: [],
+      ...(reask ? { reask } : {}),
+      ...(sentContext ? { sentContext } : {}),
+    };
     setTurns((list) => [...list, turn].slice(-KEEP));
     onSent?.(masked);
     // 새로 물으면 앞서 펼친 그림 카드를 접어요. 지난 조건의 목록이 새 답과 섞여 보이지 않게 해요.
@@ -135,8 +159,10 @@ export function RoomChat({
         text: turn.text,
         requestId: turn.requestId,
         ...(turn.noAuto ? { noAuto: true } : {}),
+        ...(turn.reask ? { reask: { token: turn.reask } } : {}),
+        ...(turn.sentContext ? { context: { token: turn.sentContext } } : {}),
       });
-      done({ reply: res.reply, cards: res.cards, aiParsed: res.aiParsed, read: res.read, failed: false });
+      done({ reply: res.reply, cards: res.cards, aiParsed: res.aiParsed, read: res.read, failed: false, ask: res.ask, context: res.context, trace: res.trace });
       if (res.changed) actions.refresh();
     } catch (e) {
       // 보내지 못한 문장은 대화 줄에 남고 [다시 보내기]가 같은 요청 번호로 보내요. 입력 칸에 돌려놓지 않아요:
@@ -228,6 +254,45 @@ export function RoomChat({
           </p>
         )}
         {t.reply !== undefined && !t.failed && <ReadLine read={t.read} ai={Boolean(t.aiParsed)} />}
+        {t.trace && t.trace.steps.length > 0 && (
+          <details className='read-trace'>
+            <summary>
+              {t.trace.byModel ? 'AI가 찾아본 순서' : '찾아본 순서'} · {t.trace.steps.length}번
+            </summary>
+            <ol>
+              {t.trace.steps.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+          </details>
+        )}
+        {t.ask && t.id === latest?.id && !waiting && (
+          <div className='reask' role='group' aria-label='되묻는 말에 답하기'>
+            {/* 비어 있는 시간 전부(12/21): 날짜별로 줄을 나눠 모두 보여 줘요. 누르면 "내일 오전 9시"처럼 날짜를 붙여 보내요. */}
+            {t.ask.groups?.map((g) => (
+              <div key={g.label} className='reask-day'>
+                <p className='reask-day-label'>{g.label}</p>
+                <div className='chips'>
+                  {g.times.map((time) => (
+                    <button key={time} type='button' className='chip' onClick={() => void send(`${g.prefix}${time}`)}>
+                      {time}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {!t.ask.groups && t.ask.choices.length > 0 && (
+              <ScrollChips label='고를 수 있는 답'>
+                {t.ask.choices.map((choice) => (
+                  <button key={choice} type='button' className='chip' onClick={() => void send(choice)}>
+                    {choice}
+                  </button>
+                ))}
+              </ScrollChips>
+            )}
+            <p className='hint'>앞에서 말한 조건은 이 창에서 잠깐만 기억해요(5분) · 글로 답해도 돼요</p>
+          </div>
+        )}
         {t.failed && !waiting && (
           <button type='button' className='secondary small' onClick={() => resend(t)}>
             다시 보내기

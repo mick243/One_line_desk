@@ -1,6 +1,7 @@
 import type {
   Card,
   CardAction,
+  LoanKind,
   MyReservation,
   MyReservationsResponse,
   OpsSettings,
@@ -21,7 +22,7 @@ import type { AppContext } from '../../context';
 import type { AccessEntry } from '../../core/access-record';
 import type { Queryable } from '../../core/db';
 import { DeskError } from '../../core/errors';
-import type { PlanHandler } from '../../core/module';
+import type { ExecOutcome, PlanHandler } from '../../core/module';
 import { isJointMeeting, otherTeamsIn, type TeamPresence, teamPresence } from '../../core/home-team';
 import { linkCard } from '../../core/router';
 import type { DeskUser } from '../../core/user';
@@ -231,7 +232,18 @@ interface CardsOptions {
   joint?: JointTeam[];
   /** 매주 반복(11/5): 첫 주를 포함한 횟수. 후보 카드의 제안에 담고 카드에 "반복" 칸을 붙여요. */
   repeatWeeks?: number;
+  /** 여러 단계 plan(ADR-32 초안): 회의실과 같이 빌릴 장비 종류. 후보 카드의 제안에 담아요. */
+  loanKinds?: LoanKind[];
 }
+
+/** 묶음 plan 안에서 장비 하나를 빌리는 함수(RoomEquipment.rentInPlan). 모듈이 만들 때 넣어요(서로 가져오지 않게). */
+export type BundleRenter = (
+  q: Queryable,
+  user: DeskUser,
+  now: number,
+  parentPlanId: string,
+  p: { kind: LoanKind; start: string; end: string; reservationId?: string },
+) => Promise<ExecOutcome>;
 
 /** 빠진 조건 되묻기 · 고칠 조건 안내. 조건 칩 카드에 빠진 칸을 "알려 주세요"로 보여 줘요(F2-1). */
 function askAgainCard(check: Extract<QueryCheck, { ok: false }>, o: CardsOptions): Card {
@@ -244,6 +256,8 @@ export class RoomDesk {
   readonly invites: InviteService;
   /** 여러 팀 회의 참석자 고르기(ADR-28) */
   readonly joint: JointService;
+  /** 여러 단계 plan(ADR-32 초안)에서 장비를 같이 빌릴 때 써요. */
+  bundleRent?: BundleRenter;
 
   constructor(
     private readonly ctx: AppContext,
@@ -295,12 +309,13 @@ export class RoomDesk {
   }
 
   /** 카드 주 버튼. 쓰기가 꺼졌으면 그룹웨어 링크예요. 제안 토큰은 서명만 하고 DB에 쓰지 않아요. */
-  private primaryFor(user: Owner, slot: Slot, query: RoomQuery, text: string, joint?: JointTeam[], repeatWeeks?: number): CardAction {
+  private primaryFor(user: Owner, slot: Slot, query: RoomQuery, text: string, joint?: JointTeam[], repeatWeeks?: number, loanKinds?: LoanKind[]): CardAction {
     const s = this.ctx.ops.get();
     if (!s.roomsWrite) return { type: 'link', text: '그룹웨어에서 예약하기', href: s.links.rooms };
     return {
       type: 'propose',
       text,
+      ...(!joint?.length && !repeatWeeks ? { oneTap: true } : {}),
       proposalToken: this.propose(user, {
         roomId: slot.room.id,
         start: kstIso(slot.start),
@@ -308,6 +323,7 @@ export class RoomDesk {
         query,
         ...(joint?.length ? { joint } : {}),
         ...(repeatWeeks ? { repeatWeeks } : {}),
+        ...(loanKinds?.length && !repeatWeeks ? { loanKinds } : {}),
       }),
     };
   }
@@ -322,19 +338,74 @@ export class RoomDesk {
     user: Owner,
     slots: Slot[],
     query: RoomQuery,
-    o: { checkedAt: number; aiSummarized: boolean; alternative: boolean; text: string; joint?: JointTeam[]; repeatWeeks?: number },
+    o: {
+      checkedAt: number;
+      aiSummarized: boolean;
+      alternative: boolean;
+      text: string;
+      joint?: JointTeam[];
+      repeatWeeks?: number;
+      loanKinds?: LoanKind[];
+    },
   ): Card[] {
     return slots.map((slot) => {
       const card = slotCard(slot, {
         checkedAt: o.checkedAt,
         aiSummarized: o.aiSummarized,
         alternative: o.alternative,
-        primary: this.primaryFor(user, slot, query, o.text, o.joint, o.repeatWeeks),
+        primary: this.primaryFor(user, slot, query, o.text, o.joint, o.repeatWeeks, o.loanKinds),
       });
+      // 여러 단계 plan(ADR-32 초안): 회의실을 고르면 장비도 같은 확인 시트에서 같이 빌려요.
+      if (o.loanKinds?.length && !o.repeatWeeks) card.fields.push({ name: '같이 빌릴 장비', value: `${o.loanKinds.join(' · ')} · 확인 한 번으로 같이 해요` });
       // 매주 반복이면 몇 주를 잡는지 카드에 적어요. 이미 예약된 주는 실행할 때 빼고 알려요(11/5).
       if (o.repeatWeeks) card.fields.push({ name: '반복', value: `매주 같은 시간 ${o.repeatWeeks}번 · 이미 예약된 주는 빼고 잡아요` });
       return card;
     });
+  }
+
+  /**
+   * 읽기 도구 rooms_earliest_free(ADR-33 초안): 그날 from 뒤로 30분 단위로 조건에 맞는 가장 빠른 빈 시간이에요.
+   * 하루 영업 시간(09:00~18:00 안에서 끝나는 회의)만 봐요. 지난 시각은 건너뛰어요. 아무것도 쓰지 않아요.
+   */
+  async earliestFree(
+    date: string,
+    from: string,
+    minutes: number,
+    people: number,
+    now = this.ctx.now(),
+    home?: string,
+  ): Promise<{ start: string; rooms: string[] } | null> {
+    const { rooms, busy } = await this.load(this.ctx.db, date);
+    const [fh, fm] = from.split(':').map(Number) as [number, number];
+    let at = Math.max(9 * 60, fh * 60 + fm);
+    at = Math.ceil(at / 30) * 30;
+    for (; at + minutes <= 18 * 60; at += 30) {
+      const start = `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
+      const s = kstToEpoch(date, start);
+      if (s < now) continue;
+      const query: RoomQuery = { date, start, minutes, people, equipment: [] };
+      const found = searchSlots({ rooms, busy, query, start: s, end: s + minutes * MINUTE, now, home }).candidates;
+      if (found.length) return { start, rooms: found.slice(0, 3).map((c) => c.room.name) };
+    }
+    return null;
+  }
+
+  /**
+   * 그날 from 뒤로 조건(인원·길이)에 맞는 회의실이 하나라도 비어 있는 시작 시각 전부(정시 1시간 단위, 12/21 되묻기 버튼).
+   * 하루 영업 시간(09:00~18:00 안에서 끝나는 회의)만, 지난 시각은 빼요. 아무것도 쓰지 않아요.
+   */
+  async freeStarts(date: string, from: string, minutes: number, people: number, now = this.ctx.now(), home?: string): Promise<string[]> {
+    const { rooms, busy } = await this.load(this.ctx.db, date);
+    const [fh, fm] = from.split(':').map(Number) as [number, number];
+    const out: string[] = [];
+    for (let at = Math.ceil(Math.max(9 * 60, fh * 60 + fm) / 60) * 60; at + minutes <= 18 * 60; at += 60) {
+      const start = `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
+      const s = kstToEpoch(date, start);
+      if (s < now) continue;
+      const query: RoomQuery = { date, start, minutes, people, equipment: [] };
+      if (searchSlots({ rooms, busy, query, start: s, end: s + minutes * MINUTE, now, home }).candidates.length) out.push(start);
+    }
+    return out;
   }
 
   /** 채팅으로 바로 잡은 뒤 같은 시간·조건에 비어 있는 다른 회의실(11/5). 바꾸기 버튼에 써요. */
@@ -381,6 +452,7 @@ export class RoomDesk {
             text: '이 회의실로 예약',
             joint: o.joint,
             repeatWeeks: o.repeatWeeks,
+            loanKinds: o.loanKinds,
           }),
           cond,
         ]),
@@ -651,23 +723,34 @@ export class RoomDesk {
       enabled: roomsWriteEnabled,
       // 채팅 명령("내일 3시 6명 잡아 줘")이면 확인 시트 없이 실행해요(ADR-19).
       autoAllowed: true,
+      // 카드 버튼이 곧 확인(12/21 임시): 카드에 방·시간·장비가 다 보여요. 여러 팀 회의·매주 반복은 시트로 한 번 더 봐요.
+      oneTap: (p) => !p.joint?.length && !p.repeatWeeks,
       sheet: async (p, user) => {
         const room = await getRoom(this.ctx.db, p.roomId);
         const start = Date.parse(p.start);
         const end = Date.parse(p.end);
         const mine = await this.myOverlaps(user, start, end);
+        // 여러 단계 plan(ADR-32 초안): 장비를 같이 빌리면 단계를 번호로 보여 줘요.
+        const bundle = p.loanKinds?.length && !p.repeatWeeks ? p.loanKinds : null;
         return {
-          title: '이 회의실로 예약할까요?',
+          title: bundle ? '회의실 예약과 장비 대여를 한 번에 할까요?' : '이 회의실로 예약할까요?',
           lines: [
-            room ? `${room.name} · ${room.floor}` : p.roomId,
-            whenText(start, end),
+            ...(bundle
+              ? [
+                  `① 회의실 예약: ${room ? `${room.name} · ${room.floor}` : p.roomId}`,
+                  whenText(start, end),
+                  `② 장비 빌리기: ${bundle.join(' · ')} (회의 시간 동안)`,
+                ]
+              : [room ? `${room.name} · ${room.floor}` : p.roomId, whenText(start, end)]),
             ...mine.map((r) => `이 시간에 이미 내 예약이 있어요: ${r.roomName} · ${r.floor} ${whenText(r.start, r.end)}`),
             ...(p.joint?.length ? [jointSheetLine(p.joint)] : []),
             ...(p.repeatWeeks ? [repeatSheetLine(start, p.repeatWeeks)] : []),
             CONFIRM_LINE,
           ],
-          confirmLabel: '예약하기',
-          note: '[예약하기]를 누르는 순간 빈 회의실인지 다시 확인해요',
+          confirmLabel: bundle ? '예약하고 빌리기' : '예약하기',
+          note: bundle
+            ? '누르는 순간 순서대로 다시 확인해요. 회의실이 막히면 아무것도 하지 않고, 장비가 남지 않았으면 회의실만 잡고 알려 드려요'
+            : '[예약하기]를 누르는 순간 빈 회의실인지 다시 확인해요',
         };
       },
       execute: async (p, ex) => {
@@ -682,6 +765,20 @@ export class RoomDesk {
           // 여러 팀 회의면 같은 트랜잭션에서 팀마다 참석자 고르기 요청을 보내요(ADR-28).
           if (p.joint?.length) await this.joint.open(ex.q, ex.user, id, p.joint, { start, end, roomName: room.name }, ex.now);
           const card = confirmedCard(row, ex.now);
+          // 여러 단계 plan(ADR-32 초안): 회의실을 잡은 같은 트랜잭션에서 장비를 하나씩 빌려요. 못 빌린 장비는 알리고 회의실은 그대로예요.
+          if (p.loanKinds?.length && !p.repeatWeeks && this.bundleRent) {
+            const got: string[] = [];
+            const missed: string[] = [];
+            for (const kind of p.loanKinds) {
+              const out = await this.bundleRent(ex.q, ex.user, ex.now, ex.planId, { kind, start: p.start, end: p.end, reservationId: id });
+              (out.status === 'done' ? got : missed).push(kind);
+            }
+            if (got.length) {
+              card.headline = '예약하고 장비도 빌렸어요';
+              card.fields.push({ name: '같이 빌린 장비', value: `${got.join(' · ')} · 회의를 취소하면 같이 취소돼요` });
+            }
+            if (missed.length) card.fields.push({ name: '못 빌린 장비', value: `${missed.join(' · ')} · 그 시간에 남은 게 없어요. 회의실은 잡았어요` });
+          }
           // 매주 반복(11/5): 같은 회의실·같은 시간으로 다음 주들도 잡아요. 이미 예약된 주는 넣지 않고(겹침 제약) 알려요.
           if (p.repeatWeeks) {
             const booked = [dayLabel(kstDate(start))];

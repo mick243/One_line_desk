@@ -1,4 +1,4 @@
-import { EQUIPMENT, kstDate, kstToEpoch, type RoomQuery } from '@one-line-desk/shared';
+import { EQUIPMENT, kstDate, kstToEpoch, LOAN_KINDS, type RoomQuery } from '@one-line-desk/shared';
 import { z } from 'zod';
 import type { BusyRow, RoomRow } from './repo';
 
@@ -47,6 +47,8 @@ export const ReserveParamsSchema = z
       .optional(),
     /** 매주 같은 시간 반복(11/5, ADR-19 보강): 첫 주를 포함한 횟수. 채팅 자동 실행에는 쓰지 않고 확인 시트로만 잡아요. */
     repeatWeeks: z.number().int().min(2).max(REPEAT_MAX_WEEKS).optional(),
+    /** 여러 단계 plan(ADR-32 초안, 12/21 임시): 회의실을 잡으면서 같은 시간 동안 같이 빌릴 장비 종류. 확인 시트 한 번으로 같이 실행해요. */
+    loanKinds: z.array(z.enum(LOAN_KINDS)).min(1).max(3).optional(),
   })
   .refine(
     (p) => {

@@ -45,6 +45,8 @@ import type { AppContext } from '../context';
 import type { AiGateway } from './ai/gateway';
 import type { AccessEntry } from './access-record';
 import { asksTeamSchedule, awayDraft, gatherTeamSchedule, mentionsOtherTeam, scheduleDates, scheduleHeadline, teamWhatOf, tellsOwnAway } from './home-team';
+import { type LoopTool, runToolLoop, type ToolStep } from './read-loop';
+import { GROUPWARE_TURN_TITLE } from '../routes/demo-groupware';
 import { linkCard } from './router';
 import { weekdayOf } from './slots';
 import type { DeskUser } from './user';
@@ -326,6 +328,13 @@ export class HomeDesk {
    * from은 접속기록의 접속지·요청 번호예요.
    */
   async ask(user: DeskUser, text: string, from: Pick<AccessEntry, 'ip' | 'requestId'> = {}): Promise<HomeAskResponse> {
+    // 홈 채팅 에이전트 1단계(ADR-34 초안, 12/21 임시): 아침 정리나 여러 가지를 한 번에 물으면 읽기 도구를 차례로 불러 모아요.
+    const plan = await this.agentPlan(text);
+    if (plan) {
+      const done = await this.agent(user, text, plan);
+      // 한 걸음도 못 찾았으면(모델이 질문에 없는 글을 골랐을 때 등) 지금 홈 흐름으로 답해요.
+      if (done) return done;
+    }
     const read = await this.interpret(text);
     const res = await this.answer(user, text, read, from);
     // 알아들은 것(11/5 시험, AI 보완 2번): 해석 라벨만 붙여요. 질문 글은 돌려주지 않아요.
@@ -498,6 +507,114 @@ export class HomeDesk {
   private async audit(user: DeskUser, result: 'card' | 'not-found' | 'move' | 'team-schedule' | 'team-other' | 'team-off' | 'team-unavailable'): Promise<void> {
     // 질문·기간·종류 값은 남기지 않아요. 모듈 칸은 'home', 결과만이에요. 팀 일정도 부서·이름·인원 수 없이 결과 코드만이에요.
     await this.ctx.audit.record({ pseudonymId: user.pseudonymId, channel: 'ask', module: 'home', result });
+  }
+
+  /**
+   * 에이전트로 다룰 문장인지(ADR-34 1단계 초안). 아침 정리 말이거나, 마디를 나눴을 때 서로 다른 읽기가 둘 이상이면 서버 순서(fallback)를 돌려줘요.
+   * 규칙 해석만 써요(모델 호출 없음). 아니면 null이고 지금 홈 흐름 그대로예요.
+   */
+  private async agentPlan(text: string): Promise<{ brief: boolean; fallback: ToolStep[] } | null> {
+    // 팀 일정("우리 팀 오늘 뭐 있어?")은 지금 흐름(ADR-27 같은 팀 일정) 그대로예요.
+    if (AGENT_BRIEF.test(text) && !/팀|부서/.test(text))
+      return { brief: true, fallback: [{ done: false, tool: 'mine', period: /내일/.test(text) ? 'tomorrow' : 'today' }] };
+    const settings = this.ctx.ops.get();
+    const names = settings.teamSchedule ? await this.ctx.adapters.directory.personNameWords().catch(() => [] as string[]) : [];
+    const steps = agentSteps(text, names, settings.modules);
+    return steps.length >= 2 ? { brief: false, fallback: steps } : null;
+  }
+
+  /** 홈 채팅 에이전트 1단계(ADR-34 초안): 읽기 도구만, 많아야 다섯 걸음. 쓰기는 없어요(ADR-27 D8 그대로). */
+  private async agent(user: DeskUser, text: string, plan: { brief: boolean; fallback: ToolStep[] }): Promise<HomeAskResponse | null> {
+    const settings = this.ctx.ops.get();
+    const items: HomeItem[] = [];
+    const cards: Card[] = [];
+    const periods: HomePeriod[] = [];
+    let alerts: AlertCounts | null = null;
+    const inPart = (step: ToolStep): string | null => {
+      const q = step.query?.trim() ?? '';
+      // 모델이 고른 글은 사용자 질문 글의 한 부분이어야 해요(다른 글을 지어내 묻지 않게).
+      return q.length >= 2 && q.length <= 100 && text.includes(q) ? q : null;
+    };
+    const ask = (key: InlineKind, registry: string, label: (n: number) => string): LoopTool<unknown> => ({
+      key,
+      registry,
+      accept: (step) => {
+        const q = inPart(step);
+        return q && settings.modules[key] === 'on' && (key !== 'rooms' || !WRITE_VERB.test(q)) ? q : null;
+      },
+      run: async (q) => {
+        const got = (await this.inlineCards(user, q as string, key)) ?? [];
+        cards.push(...got);
+        return { line: label(got.length), found: got.length > 0 };
+      },
+    });
+    const tools: LoopTool<unknown>[] = [
+      {
+        key: 'mine',
+        registry: 'home_my_items',
+        accept: (step) => ((HOME_PERIODS as readonly string[]).includes(step.period ?? '') ? step.period : 'today'),
+        run: async (period) => {
+          const p = period as HomePeriod;
+          periods.push(p);
+          const got = await this.gather(user, p, [...HOME_KINDS], { pantryAlways: false });
+          items.push(...got.filter((g) => !items.some((i) => i.id === g.id)));
+          const line = `${HOME_PERIOD_LABEL[p]} 내 일 ${got.length}개${got.length ? `(${kindCounts(got)})` : ''}`;
+          // 아침 정리(12/21 더하기): 읽지 않은 결재 차례·새 공지 알림 수도 같이 세요. 앱 알림 표의 수만이에요(결재 문서·공지 글은 읽지 않아요).
+          if (!plan.brief || alerts) return { line, found: got.length > 0 };
+          alerts = await this.alertCounts(user);
+          return { line: `${line} · ${alertLine(alerts)}`, found: got.length > 0 || alerts.approvals + alerts.notices > 0 };
+        },
+      },
+      ask('rooms', 'home_rooms_answer', (n) => `회의실: 카드 ${n}장`),
+      ask('navi', 'home_navi_answer', (n) => (n ? `담당: 찾았어요(카드 ${n}장)` : '담당: 못 찾았어요')),
+      ask('notices', 'home_notices_answer', (n) => `공지: 카드 ${n}장`),
+    ];
+    const loop = await runToolLoop({
+      gateway: this.ctx.gateway,
+      purpose: 'home-agent',
+      system: AGENT_SYSTEM,
+      question: `질문: ${text}\n오늘: ${kstDate(this.ctx.now())}`,
+      schema: AgentStepSchema,
+      tools,
+      fallback: plan.fallback,
+      maxSteps: AGENT_STEPS,
+    });
+    if (!loop.steps.length) return null;
+    const by = loop.byModel ? ('ai' as const) : ('rule' as const);
+    const period = periods[0] ?? 'today';
+    // 고리 안(도구 run)에서 채워져서 타입 좁히기가 null로 남아요.
+    const counted = alerts as AlertCounts | null;
+    const extra = counted ? alertParts(counted) : [];
+    const todo = items.length + (counted ? counted.approvals + counted.notices : 0);
+    const headline = plan.brief
+      ? todo
+        ? `${HOME_PERIOD_LABEL[period]} 할 일이 ${todo}개예요 · ${[...(items.length ? [kindCounts(items)] : []), ...extra].join(' · ')}`
+        : `${HOME_PERIOD_LABEL[period]} 나에게 해당하는 일을 찾지 못했어요`
+      : `${loop.steps.length}가지를 찾아봤어요`;
+    const links: HomeOpen[] = counted ? alertLinks(counted) : [];
+    await this.audit(user, todo || cards.length ? 'card' : 'not-found');
+    return {
+      intent: 'mine',
+      period,
+      kinds: [],
+      by,
+      headline,
+      items,
+      links,
+      cards,
+      team: null,
+      trace: { steps: loop.steps.map((s) => s.line), byModel: loop.byModel },
+    };
+  }
+
+  /** 읽지 않은 결재 차례·새 공지 알림 수(ADR-34 아침 정리). 공지 모듈이 꺼져 있으면 공지는 0이에요. */
+  private async alertCounts(user: DeskUser): Promise<AlertCounts> {
+    const settings = this.ctx.ops.get();
+    const [approvals, notices] = await Promise.all([
+      this.ctx.notify.unreadCount(user, { module: 'core', title: GROUPWARE_TURN_TITLE }).catch(() => 0),
+      settings.modules.notices === 'on' ? this.ctx.notify.unreadCount(user, { module: 'notices' }).catch(() => 0) : Promise.resolve(0),
+    ]);
+    return { approvals, notices };
   }
 
   private async interpret(text: string): Promise<HomeReading> {
@@ -813,4 +930,77 @@ function unknownCard(naviOn: boolean, by: 'ai' | 'rule'): Card {
     actions: naviOn ? { primary: { type: 'reask', text: '문의함으로 옮기기', kind: 'navi' }, secondary: [] } : { secondary: [] },
     tail: MOVE_TAIL,
   };
+}
+
+// ── 홈 채팅 에이전트 1단계(ADR-34 초안, 12/21 임시) ─────────────────────────
+
+/** "오늘 뭐 있어?"·"하루 정리해 줘"처럼 아침 정리를 부르는 말 */
+export const AGENT_BRIEF = /(오늘|내일)\s*(뭐|무슨\s*일|할\s*일|일정)\s*(있|정리)|(하루|아침|오늘|내일)\s*정리|브리핑/;
+const AGENT_STEPS = 5;
+const AgentStepSchema = z.object({
+  done: z.boolean(),
+  tool: z.enum(['mine', 'rooms', 'navi', 'notices']).optional(),
+  query: z.string().max(100).optional(),
+  period: z.enum(HOME_PERIODS).optional(),
+});
+const AGENT_SYSTEM = `회사 홈 채팅의 읽기 비서예요. 직원 질문에 답하려고 읽기 도구를 한 걸음에 하나씩 골라요. 쓰기 도구는 없어요.
+도구:
+- mine: 그 기간 내 일(예약·대여·초대·문의·휴가·받은 요청). period = today | tomorrow | this-week | next-week | recent
+- rooms: 빈 회의실·장비 현황. query = 질문 글에서 회의실을 묻는 부분 그대로
+- navi: 어느 팀이 담당인지. query = 질문 글에서 담당을 묻는 부분 그대로
+- notices: 공지 찾기. query = 질문 글에서 공지를 묻는 부분 그대로
+query는 질문 글에 있는 글자를 그대로 잘라 써요. 질문에 없는 말을 만들지 않아요.
+질문이 묻는 것을 다 찾았거나 더 찾을 게 없으면 done=true예요. 같은 것을 두 번 찾지 않아요.`;
+
+/** 질문을 마디로 나눠요: "그리고"·쉼표·물음표·마침표, 그리고 "알려 주고"처럼 앞 마디를 끝내는 "-고". */
+const CLAUSE_SPLIT = /\s*(?:그리고|그다음에?|[,?.!]|(?:주고|보고|하고|찾고|알려주고)\s+)\s*/;
+
+/** 마디마다 규칙으로 읽어 서로 다른 읽기 도구 걸음을 만들어요(모델이 없을 때의 순서). */
+export function agentSteps(text: string, names: string[], modules: Record<ModuleKind, ModuleSwitch>): ToolStep[] {
+  const out: ToolStep[] = [];
+  const seen = new Set<string>();
+  for (const part of text
+    .split(CLAUSE_SPLIT)
+    .map((p) => p.trim())
+    .filter((p) => p.length >= 2)) {
+    const r = interpretByRules(part, names);
+    let step: ToolStep | null = null;
+    if (r.intent === 'mine') step = { done: false, tool: 'mine', period: r.period };
+    else if (r.intent === 'move' && r.moveTo && inlineKindOf(r.moveTo, part, modules)) step = { done: false, tool: r.moveTo, query: part };
+    // 모르는 마디는 지금 홈처럼 담당 찾기로 봐요("법인카드 분실 담당도 알려 줘").
+    else if (r.intent === 'unknown' && modules.navi === 'on') step = { done: false, tool: 'navi', query: part };
+    if (!step) continue;
+    const sig = step.tool === 'mine' ? `mine:${step.period}` : `${step.tool}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    out.push(step);
+  }
+  return out.slice(0, AGENT_STEPS);
+}
+
+/** "내 예약 2 · 초대받은 회의 1" — 종류별 수만이에요(이름·제목 없음). */
+function kindCounts(items: HomeItem[]): string {
+  const n = new Map<HomeKind, number>();
+  for (const i of items) n.set(i.kind, (n.get(i.kind) ?? 0) + 1);
+  return [...n].map(([k, c]) => `${HOME_KIND_LABEL[k]} ${c}`).join(' · ');
+}
+
+interface AlertCounts {
+  /** 읽지 않은 "결재할 휴가 신청서가 왔어요" 알림 수 */
+  approvals: number;
+  /** 읽지 않은 새 공지 알림 수 */
+  notices: number;
+}
+function alertParts(a: AlertCounts): string[] {
+  return [...(a.approvals ? [`결재 차례 ${a.approvals}`] : []), ...(a.notices ? [`새 공지 ${a.notices}`] : [])];
+}
+function alertLine(a: AlertCounts): string {
+  return `결재 차례 ${a.approvals}개 · 새 공지 ${a.notices}개`;
+}
+/** 결재 차례는 가상 그룹웨어 결재함(실제 회사는 그룹웨어), 새 공지는 공지 화면으로 가는 버튼이에요. */
+function alertLinks(a: AlertCounts): HomeOpen[] {
+  return [
+    ...(a.approvals ? [{ text: `결재할 신청서 ${a.approvals}건 보기`, to: 'groupware' as const }] : []),
+    ...(a.notices ? [{ text: `새 공지 ${a.notices}건 보기`, to: 'notices' as const }] : []),
+  ];
 }

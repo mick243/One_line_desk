@@ -20,7 +20,8 @@ export type BlockedReason = (typeof BLOCKED_REASONS)[number];
  * - navigate: 앱 안 화면으로 가요
  */
 export type CardAction =
-  | { type: 'propose'; text: string; proposalToken: string }
+  /** oneTap(12/21 임시): 카드 버튼이 곧 확인이라 시트 없이 바로 실행하고, 결과는 카드 자리에 보여 줘요. */
+  | { type: 'propose'; text: string; proposalToken: string; oneTap?: boolean }
   /** 공개 판 [올리기]. nameBlock은 서버가 초안에서 이 이름을 막을 때 이유(명단 대조 포함)예요. 이름을 고치면 브라우저가 다시 검사해요(QA-26). */
   | { type: 'post'; text: string; proposalToken: string; itemName: string; nameBlock?: { kinds: string[]; message: string } }
   | {

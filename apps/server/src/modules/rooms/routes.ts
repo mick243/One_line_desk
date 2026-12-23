@@ -297,6 +297,20 @@ export function registerRoomRoutes(app: FastifyInstance, ctx: AppContext, desk: 
             text: { type: 'string', minLength: 1, maxLength: 500 },
             requestId: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,64}$' },
             noAuto: { type: 'boolean' },
+            // 되묻기 답(ADR-30 초안). 서버가 봉인한 토큰만 받아요.
+            reask: {
+              type: 'object',
+              required: ['token'],
+              additionalProperties: false,
+              properties: { token: { type: 'string', minLength: 1, maxLength: 4096 } },
+            },
+            // 앞 대화 맥락(ADR-31 초안). 서버가 봉인한 토큰만 받아요.
+            context: {
+              type: 'object',
+              required: ['token'],
+              additionalProperties: false,
+              properties: { token: { type: 'string', minLength: 1, maxLength: 4096 } },
+            },
           },
         },
       },
@@ -315,7 +329,11 @@ export function registerRoomRoutes(app: FastifyInstance, ctx: AppContext, desk: 
       // 화면이 옛 판이면(배포 뒤 오래 연 탭) 화면이 보여 준 "지금 동작"과 서버 판정이 다를 수 있어서 바로 실행하지 않고 카드로만 보여 줘요.
       // 판 머리가 없는 옛 화면도 같아요. 판을 넣지 않은 개발(dev)은 비교하지 않아요(10/29 배포 준비 회의 D1).
       const staleScreen = ctx.config.build !== 'dev' && req.headers['x-desk-build'] !== ctx.config.build;
-      const { code, ...answer } = await chat.reply(user, checked.text, req.body.requestId, { noAuto: req.body.noAuto === true || staleScreen });
+      const { code, ...answer } = await chat.reply(user, checked.text, req.body.requestId, {
+        noAuto: req.body.noAuto === true || staleScreen,
+        ...(req.body.reask ? { reask: req.body.reask.token } : {}),
+        ...(req.body.context ? { context: req.body.context.token } : {}),
+      });
       await ctx.audit.record({ pseudonymId: user.pseudonymId, channel: 'ask', module: 'rooms', action: 'chat', result: code });
       return answer;
     },
